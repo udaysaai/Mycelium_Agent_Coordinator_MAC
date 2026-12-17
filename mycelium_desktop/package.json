@@ -1,6 +1,6 @@
 {
   "name": "mycelium-desktop",
-  "version": "1.0.0",
+  "version": "0.8.0",
   "description": "US Neural - Mycelium Agent Coordinator (MAC) Desktop Application",
   "main": "main.js",
   "scripts": {
