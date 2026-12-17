@@ -31,6 +31,7 @@
       registryUrl: 'http://127.0.0.1:8000/api/v1',
       enterpriseKey: '',
       autoSpawnRegistry: true,
+      enableMyceliumDiscovery: false,
 
       // Appearance Suite
       theme: 'charcoal',
@@ -161,6 +162,7 @@
     settingRegistryUrl: document.getElementById('setting-registry-url'),
     settingEnterpriseKey: document.getElementById('setting-enterprise-key'),
     settingAutospawnToggle: document.getElementById('setting-autospawn-toggle'),
+    settingEnableDiscoveryToggle: document.getElementById('setting-enable-discovery-toggle'),
     settingsStatusDot: document.getElementById('settings-status-dot'),
     settingsStatusText: document.getElementById('settings-status-text'),
     testConnectionBtn: document.getElementById('test-connection-btn'),
@@ -432,6 +434,7 @@
       if (el.settingRegistryUrl) el.settingRegistryUrl.value = state.config.registryUrl || 'http://127.0.0.1:8000/api/v1';
       if (el.settingEnterpriseKey) el.settingEnterpriseKey.value = state.config.enterpriseKey || '';
       if (el.settingAutospawnToggle) el.settingAutospawnToggle.checked = state.config.autoSpawnRegistry !== false;
+      if (el.settingEnableDiscoveryToggle) el.settingEnableDiscoveryToggle.checked = Boolean(state.config.enableMyceliumDiscovery);
 
       // Appearance: Theme Presets
       const activeTheme = state.config.theme || 'charcoal';
@@ -850,6 +853,7 @@
       registryUrl: el.settingRegistryUrl.value.trim() || 'http://127.0.0.1:8000/api/v1',
       enterpriseKey: el.settingEnterpriseKey.value.trim(),
       autoSpawnRegistry: el.settingAutospawnToggle ? el.settingAutospawnToggle.checked : true,
+      enableMyceliumDiscovery: el.settingEnableDiscoveryToggle ? Boolean(el.settingEnableDiscoveryToggle.checked) : false,
 
       // Appearance Suite
       theme: state.config.theme || 'charcoal',

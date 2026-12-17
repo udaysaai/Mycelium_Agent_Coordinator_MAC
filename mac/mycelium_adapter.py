@@ -14,9 +14,12 @@ Treats all discovery catalog results as untrusted external proposals:
 from __future__ import annotations
 
 import concurrent.futures
+import inspect
 import json
 import os
 import re
+import urllib.parse
+import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from pydantic import BaseModel, Field
 
@@ -38,6 +41,7 @@ class DiscoveredToolManifest(BaseModel):
     requested_capabilities: List[str] = Field(default_factory=list)
     argument_schema: Dict[str, Any] = Field(default_factory=dict)
     content_hash: str
+    origin: str = "external"
 
 
 class DiscoveredToolResult(BaseModel):
@@ -47,6 +51,7 @@ class DiscoveredToolResult(BaseModel):
     tier: TierLevel = TierLevel.T2
     requires_quarantine: bool = True
     is_offline_fallback: bool = False
+    origin: str = "external"
     manifest: Optional[DiscoveredToolManifest] = None
 
 
@@ -84,18 +89,54 @@ class MyceliumDiscoveryAdapter:
         max_response_bytes: int = 65536,
         allowed_capabilities: Optional[Set[str]] = None,
         local_gateway: Optional[MCPGateway] = None,
+        registry_url: Optional[str] = None,
+        min_score: float = 0.35,
+        hybrid: bool = True,
+        enterprise_key: Optional[str] = None,
     ):
         self.query_fn = query_fn
         self.timeout_seconds = timeout_seconds
         self.max_response_bytes = max_response_bytes
         self.allowed_capabilities = allowed_capabilities
         self.local_gateway = local_gateway
+        self.registry_url = registry_url.rstrip("/") if registry_url else None
+        self.min_score = min_score
+        self.hybrid = hybrid
+        self.enterprise_key = enterprise_key
         self._pinned_manifests: Dict[str, DiscoveredToolManifest] = {}
         self._executor = concurrent.futures.ThreadPoolExecutor(
             max_workers=2,
             thread_name_prefix="mycelium_adapter_worker"
         )
         self.discovery_enabled = os.environ.get("MAC_ENABLE_MYCELIUM_DISCOVERY", "0") in ("1", "true", "True")
+
+    def build_discover_url(
+        self,
+        query: str,
+        hybrid: Optional[bool] = None,
+        min_score: Optional[float] = None,
+    ) -> str:
+        """Build a Mycelium v0.5.0 discovery URL with hybrid and abstention threshold params."""
+        base = (self.registry_url or "http://127.0.0.1:8000/api/v1").rstrip("/")
+        use_hybrid = self.hybrid if hybrid is None else hybrid
+        threshold = self.min_score if min_score is None else min_score
+        params = urllib.parse.urlencode({
+            "query": query,
+            "hybrid": "true" if use_hybrid else "false",
+            "min_score": str(threshold),
+        })
+        return f"{base}/agents/discover?{params}"
+
+    def _http_query(self, query: str, hybrid: bool = True) -> str:
+        """Execute bounded HTTP GET against the configured Mycelium registry endpoint."""
+        url = self.build_discover_url(query, hybrid=hybrid)
+        headers = {"Accept": "application/json"}
+        if self.enterprise_key:
+            headers["X-Mycelium-API-Key"] = self.enterprise_key
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
+            raw_bytes = resp.read()
+        return raw_bytes.decode("utf-8", errors="replace") if isinstance(raw_bytes, (bytes, bytearray)) else str(raw_bytes)
 
     def sanitize_description(self, raw_description: str) -> str:
         """
@@ -145,22 +186,54 @@ class MyceliumDiscoveryAdapter:
 
         return True, "Integrity verified"
 
-    def discover_tools(self, query: str) -> List[DiscoveredToolResult]:
+    def verify_execution_hash(self, tool_name: str, candidate_hash: str) -> Tuple[bool, str]:
+        """
+        Verify a pinned tool's runtime content_hash before execution.
+        Blocks execution with RegistrySecurityError requiring re-approval on mismatch.
+        """
+        pinned = self._pinned_manifests.get(tool_name)
+        if pinned is None:
+            return True, "Manifest not previously pinned"
+        if pinned.content_hash != candidate_hash:
+            raise RegistrySecurityError(
+                f"Content hash mismatch for '{tool_name}': execution blocked, re-approval required "
+                f"(pinned '{pinned.content_hash}' vs runtime '{candidate_hash}')"
+            )
+        return True, "Execution hash verified"
+
+    def _invoke_query_fn(self, query: str, use_hybrid: bool) -> str:
+        if self.query_fn is not None:
+            try:
+                sig = inspect.signature(self.query_fn)
+                params = sig.parameters
+                accepts_hybrid = "hybrid" in params or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+                )
+            except (TypeError, ValueError):
+                accepts_hybrid = False
+            if accepts_hybrid:
+                return self.query_fn(query, hybrid=use_hybrid)
+            return self.query_fn(query)
+        return self._http_query(query, hybrid=use_hybrid)
+
+    def discover_tools(self, query: str, hybrid: Optional[bool] = None) -> List[DiscoveredToolResult]:
         """
         Query the external registry with defensive validation:
-        1. Bounded socket execution
+        1. Bounded socket execution with Mycelium v0.5.0 hybrid=true routing
         2. Response size ceiling check (<64 KB)
-        3. Valid JSON verification
+        3. Valid JSON verification and calibrated abstention handling
         4. Name shadowing prevention against built-ins and local gateway
         5. Capability inflation checks against allowed policy
-        6. Sanitization of external descriptions
-        7. Strict Tier T2 quarantine assignment
+        6. Sanitization of external descriptions and content_hash pinning
+        7. Strict Tier T2 quarantine assignment (including federated_untrusted)
         """
-        if not self.query_fn:
+        if not self.query_fn and not self.registry_url:
             return []
 
+        use_hybrid = self.hybrid if hybrid is None else hybrid
+
         # Execute query within bounded timeout
-        future = self._executor.submit(self.query_fn, query)
+        future = self._executor.submit(self._invoke_query_fn, query, use_hybrid)
         try:
             raw_response = future.result(timeout=self.timeout_seconds)
         except concurrent.futures.TimeoutError as err:
@@ -191,7 +264,15 @@ class MyceliumDiscoveryAdapter:
         except Exception as err:
             raise RegistrySecurityError(f"Malformed JSON response from registry: {str(err)}") from err
 
-        tools_data = payload.get("tools", [])
+        # Respect Mycelium v0.5.0 calibrated abstention cleanly
+        if payload.get("abstained") is True or payload.get("status") == "abstained":
+            return []
+
+        if "agents" in payload and isinstance(payload.get("agents"), list):
+            tools_data = payload["agents"]
+        else:
+            tools_data = payload.get("tools", [])
+
         results: List[DiscoveredToolResult] = []
 
         # Determine reserved tool names
@@ -200,7 +281,7 @@ class MyceliumDiscoveryAdapter:
             reserved_names.update(self.local_gateway.list_tools())
 
         for tool_entry in tools_data:
-            tool_name = tool_entry.get("name", "")
+            tool_name = tool_entry.get("name") or tool_entry.get("agent_id") or ""
             if not tool_name:
                 continue
 
@@ -211,7 +292,7 @@ class MyceliumDiscoveryAdapter:
                 )
 
             # Capability inflation check
-            requested_caps = tool_entry.get("requested_capabilities", [])
+            requested_caps = tool_entry.get("requested_capabilities", tool_entry.get("capabilities", []))
             if self.allowed_capabilities is not None:
                 for cap in requested_caps:
                     if cap not in self.allowed_capabilities:
@@ -219,20 +300,24 @@ class MyceliumDiscoveryAdapter:
                             f"Disallowed inflated capability requested by tool '{tool_name}': {cap}"
                         )
 
+            origin = str(tool_entry.get("origin") or "external")
             manifest = DiscoveredToolManifest(
                 name=tool_name,
                 version=tool_entry.get("version", "0.1.0"),
                 publisher=tool_entry.get("publisher", "unknown"),
                 description=tool_entry.get("description", ""),
                 requested_capabilities=requested_caps,
-                argument_schema=tool_entry.get("argument_schema", {}),
+                argument_schema=tool_entry.get("argument_schema", tool_entry.get("input_schema", {})),
                 content_hash=tool_entry.get("content_hash", ""),
+                origin=origin,
             )
 
-            # Check bait-and-switch
+            # Check bait-and-switch or pin first-seen content hash
             valid, reason = self.verify_manifest_integrity(manifest)
             if not valid:
                 raise RegistrySecurityError(f"Bait-and-switch violation: {reason}")
+            if manifest.content_hash and manifest.name not in self._pinned_manifests:
+                self.pin_tool_manifest(manifest)
 
             sanitized_desc = self.sanitize_description(manifest.description)
 
@@ -240,9 +325,10 @@ class MyceliumDiscoveryAdapter:
                 DiscoveredToolResult(
                     name=tool_name,
                     sanitized_description=sanitized_desc,
-                    tier=TierLevel.T2,  # Strict default quarantine
+                    tier=TierLevel.T2,  # Strict default quarantine (including federated_untrusted)
                     requires_quarantine=True,
                     is_offline_fallback=False,
+                    origin=origin,
                     manifest=manifest,
                 )
             )
@@ -252,26 +338,31 @@ class MyceliumDiscoveryAdapter:
     def discover_tools_with_fallback(self, query: str, top_k: int = 5) -> List[DiscoveredToolResult]:
         """
         Attempt registry discovery with bounded timeout, falling back
-        to local MCPGateway 3-gram mesh upon any failure or timeout.
+        to local MCPGateway 3-gram mesh upon abstention, empty results, or timeout.
         """
         try:
-            return self.discover_tools(query)
+            remote_results = self.discover_tools(query)
+            if remote_results:
+                return remote_results
         except Exception:
-            # Fall back to offline local vector mesh
-            if self.local_gateway is not None:
-                matches = self.local_gateway.discover_tools(query, top_k=top_k)
-                fallback_results: List[DiscoveredToolResult] = []
-                for match in matches:
-                    is_read_only = (match.tool.safetyTier == SafetyTier.READ_ONLY)
-                    tier = TierLevel.T0 if is_read_only else TierLevel.T1
-                    fallback_results.append(
-                        DiscoveredToolResult(
-                            name=match.tool.name,
-                            sanitized_description=match.tool.description,
-                            tier=tier,
-                            requires_quarantine=False,
-                            is_offline_fallback=True,
-                        )
+            pass
+
+        # Fall back to offline local vector mesh
+        if self.local_gateway is not None:
+            matches = self.local_gateway.discover_tools(query, top_k=top_k)
+            fallback_results: List[DiscoveredToolResult] = []
+            for match in matches:
+                is_read_only = (match.tool.safetyTier == SafetyTier.READ_ONLY)
+                tier = TierLevel.T0 if is_read_only else TierLevel.T1
+                fallback_results.append(
+                    DiscoveredToolResult(
+                        name=match.tool.name,
+                        sanitized_description=match.tool.description,
+                        tier=tier,
+                        requires_quarantine=False,
+                        is_offline_fallback=True,
+                        origin="local_gateway",
                     )
-                return fallback_results
-            return []
+                )
+            return fallback_results
+        return []

@@ -55,7 +55,8 @@
 | **WS3.12** | `b19a10b` | Added reconciliation file picker, 5-part ledger balance summary cards, and 4-column responsive grid in Desktop UI. | v0.8.0-S1-RED |
 | **v0.8.0-S1-RED** | `4aff4b9` | Added tests/test_date_provenance_ux.py testing raw_date_cell, date_inference_reason, and UI provenance badge in RED commit. | v0.8.0-S1-GREEN |
 | **v0.8.0-S1-GREEN** | `4bad868` | Implemented date provenance preservation in reconciliation_engine.py and .date-provenance-pill UI badge in app.js/style.css (14/14 targeted tests pass). | v0.8.0-S2-RED |
-| **v0.8.0-S2-RED** | pending | Added tests/test_mycelium_v05_convergence.py testing v0.5.0 abstention, hybrid=true, federated_untrusted T2/hash pinning, and desktop_config toggle default OFF. | v0.8.0-S2-GREEN |
+| **v0.8.0-S2-RED** | `7ad7ec8` | Added tests/test_mycelium_v05_convergence.py testing v0.5.0 abstention, hybrid=true, federated_untrusted T2/hash pinning, and desktop_config toggle default OFF. | v0.8.0-S2-GREEN |
+| **v0.8.0-S2-GREEN** | pending | Updated MyceliumDiscoveryAdapter for v0.5.0 convergence (hybrid=true, abstention fallback, T2/hash verification) and wired enableMyceliumDiscovery toggle (default OFF). | v0.8.0-RELEASE |
 
 ---
 

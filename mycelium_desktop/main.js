@@ -200,6 +200,7 @@ function getStoredConfig() {
     registryUrl: 'http://127.0.0.1:8000/api/v1',
     enterpriseKey: '',
     autoSpawnRegistry: true,
+    enableMyceliumDiscovery: false,
     groqApiKey: envGroq,
     geminiApiKey: envGemini,
     openaiApiKey: envOpenAI,
@@ -285,7 +286,12 @@ function spawnPythonDaemon() {
       supervisorProcess = spawn(pythonCmd, supArgs, {
         cwd: supScript.dirPath,
         stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...process.env, PYTHONUNBUFFERED: '1', PYTHONPATH: pypath }
+        env: {
+          ...process.env,
+          PYTHONUNBUFFERED: '1',
+          PYTHONPATH: pypath,
+          MAC_ENABLE_MYCELIUM_DISCOVERY: getStoredConfig().enableMyceliumDiscovery ? '1' : '0'
+        }
       });
 
       supervisorProcess.on('error', (err) => {
@@ -1821,3 +1827,7 @@ app.on('will-quit', () => {
     } catch (e) {}
   }
 });
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { getStoredConfig, saveStoredConfig };
+}
