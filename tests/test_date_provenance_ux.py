@@ -114,7 +114,7 @@ def test_ledger_row_and_result_json_preserve_date_provenance(tmp_path):
     assert exc_by_ref["104"]["date_inference_reason"] == "exact"
 
 
-def test_renderer_shows_date_provenance_pill_for_inferred_dates():
+def test_renderer_shows_date_provenance_pill_for_inferred_dates(tmp_path):
     """
     Electron UI renderer renders an inline `.date-provenance-pill` next to any
     inferred or normalized date showing `raw_date_cell` alongside the parsed date.
@@ -129,7 +129,7 @@ def test_renderer_shows_date_provenance_pill_for_inferred_dates():
     node_script = """
     const fs = require('fs');
     const vm = require('vm');
-    const code = fs.readFileSync(process.argv[1], 'utf-8');
+    const code = fs.readFileSync(process.argv[2], 'utf-8');
 
     const sandbox = {
       console,
@@ -147,15 +147,19 @@ def test_renderer_shows_date_provenance_pill_for_inferred_dates():
 
     const blankHtml = fn({ date: '2024-07-03', raw_date_cell: '', date_inference_reason: 'blank_inherited' });
     const typoHtml = fn({ date: '2024-07-03', raw_date_cell: '03..07.2024', date_inference_reason: 'separator_normalized' });
-    const devHtml = fn({ date: '2024-12-09', raw_date_cell: '०९.१२.२०२४', date_inference_reason: 'devanagari_normalized' });
+    const devHtml = fn({ date: '2024-12-09', raw_date_cell: '\\u0966\\u096f.\\u0967\\u0968.\\u0968\\u0966\\u0968\\u096a', date_inference_reason: 'devanagari_normalized' });
     const exactHtml = fn({ date: '2024-08-10', raw_date_cell: '2024-08-10', date_inference_reason: 'exact' });
 
     console.log(JSON.stringify({ blankHtml, typoHtml, devHtml, exactHtml }));
     """
+    script_file = tmp_path / "verify_dom.js"
+    script_file.write_text(node_script, encoding="utf-8")
+
     proc = subprocess.run(
-        ["node", "-e", node_script, str(RENDERER_JS)],
+        ["node", str(script_file), str(RENDERER_JS)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=True,
     )
     out = json.loads(proc.stdout.strip())

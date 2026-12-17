@@ -177,7 +177,7 @@ def test_desktop_config_persistence_and_mesh_toggle_defaults_off(tmp_path):
     const path = require('path');
     const os = require('os');
 
-    const tempHome = process.argv[2];
+    const tempHome = process.argv[3];
     os.homedir = () => tempHome;
 
     const origLoad = Module._load;
@@ -205,7 +205,7 @@ def test_desktop_config_persistence_and_mesh_toggle_defaults_off(tmp_path):
       return origLoad.apply(this, arguments);
     };
 
-    const mainExports = require(process.argv[1]);
+    const mainExports = require(process.argv[2]);
     if (typeof mainExports.getStoredConfig !== 'function' || typeof mainExports.saveStoredConfig !== 'function') {
       throw new Error('getStoredConfig / saveStoredConfig not exported from main.js');
     }
@@ -225,10 +225,14 @@ def test_desktop_config_persistence_and_mesh_toggle_defaults_off(tmp_path):
     }));
     """
 
+    script_file = tmp_path / "verify_config.js"
+    script_file.write_text(node_script, encoding="utf-8")
+
     proc = subprocess.run(
-        ["node", "-e", node_script, str(MAIN_JS), str(tmp_path)],
+        ["node", str(script_file), str(MAIN_JS), str(tmp_path)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=True,
     )
     out = json.loads(proc.stdout.strip().splitlines()[-1])
