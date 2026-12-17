@@ -57,13 +57,15 @@
 | **v0.8.0-S1-GREEN** | `4bad868` | Implemented date provenance preservation in reconciliation_engine.py and .date-provenance-pill UI badge in app.js/style.css (14/14 targeted tests pass). | v0.8.0-S2-RED |
 | **v0.8.0-S2-RED** | `7ad7ec8` | Added tests/test_mycelium_v05_convergence.py testing v0.5.0 abstention, hybrid=true, federated_untrusted T2/hash pinning, and desktop_config toggle default OFF. | v0.8.0-S2-GREEN |
 | **v0.8.0-S2-GREEN** | `13f7c6e` | Updated MyceliumDiscoveryAdapter for v0.5.0 convergence (hybrid=true, abstention fallback, T2/hash verification) and wired enableMyceliumDiscovery toggle (default OFF). | v0.8.0-RELEASE |
-| **v0.8.0-RELEASE** | pending | Bumped mycelium_desktop/package.json to 0.8.0; verified 205/205 pytest, 20/20 mutations killed, 0 banned words, JS syntax checks clean. | Complete |
+| **v0.8.0-RELEASE** | `0fd159d` | Bumped mycelium_desktop/package.json to 0.8.0; verified 205/205 pytest, 20/20 mutations killed, 0 banned words, JS syntax checks clean. | v0.8.0-EVIDENCE |
+| **v0.8.0-EVIDENCE** | `pending` | Fresh clone check verified 205/205 tests passing with 0 skipped (evidence/fresh_clone_v08.txt SHA-256: E13309E67AD544964B2D7EF126DD8CA66D8673AD0BDA041A6F849B4F8A0C3659). | Complete |
 
 ---
 
 ## Active Status Summary
 - **Total Passing Tests**: 205 passed across 20 test files (0 failed, 0 skipped)
 - **Two-Pass Mutation Score**: 20/20 killed by assertion (Pass 1: 3/3, Pass 2: 20/20)
+- **Fresh Clone Evidence**: `evidence/fresh_clone_v08.txt` (SHA-256: `E13309E67AD544964B2D7EF126DD8CA66D8673AD0BDA041A6F849B4F8A0C3659`)
 - **Banned Words Status**: Zero violations across .py, .md, .html, .js, and .css files
 - **Remote Push Policy**: Local commits and tags only (awaiting manual owner push)
 
