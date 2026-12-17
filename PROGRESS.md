@@ -52,7 +52,8 @@
 | **WS3.10-RED** | `87d40f4` | Added test_gp_classified_cashbook.py testing multi-section GP cashbook format with synthetic Adarshgaon data in RED commit. | WS3.10-GREEN |
 | **WS3.10-GREEN** | `e9a9838` | Implemented multi-section Gram Panchayat classified cashbook parser with dynamic subtotal handling in GREEN commit. | WS3.11 |
 | **WS3.11** | `291bf3a` | Added pilot_demo/ Adarshgaon synthetic dataset, executed reconciliation engine (601 matched, 5 exceptions), and verified out-of-band receipt (verified=True). | WS3.12 |
-| **WS3.12** | `b19a10b` | Added reconciliation file picker, 5-part ledger balance summary cards, and 4-column responsive grid in Desktop UI. | Complete |
+| **WS3.12** | `b19a10b` | Added reconciliation file picker, 5-part ledger balance summary cards, and 4-column responsive grid in Desktop UI. | v0.8.0-S1-RED |
+| **v0.8.0-S1-RED** | `4aff4b9` | Added tests/test_date_provenance_ux.py testing raw_date_cell, date_inference_reason, and UI provenance badge in RED commit. | v0.8.0-S1-GREEN |
 
 ---
 

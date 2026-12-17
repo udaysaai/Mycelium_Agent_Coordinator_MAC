@@ -48,6 +48,23 @@ def clean_date_string(val: Any) -> str:
     s = re.sub(r"-{2,}", "-", s)
     return s
 
+
+def classify_date_provenance(raw_val: Any) -> Tuple[str, str]:
+    """Return (raw_date_cell, date_inference_reason) for a raw ledger date value."""
+    if isinstance(raw_val, datetime):
+        return raw_val.date().isoformat(), "exact"
+    if isinstance(raw_val, date):
+        return raw_val.isoformat(), "exact"
+    raw_cell = "" if raw_val is None else str(raw_val).strip()
+    if not raw_cell:
+        return "", "exact"
+    nfc_val = unicodedata.normalize("NFC", raw_cell)
+    if re.search(r"[०-९]", nfc_val):
+        return raw_cell, "devanagari_normalized"
+    if re.search(r"\.{2,}|/{2,}|-{2,}", nfc_val):
+        return raw_cell, "separator_normalized"
+    return raw_cell, "exact"
+
 def parse_indian_amount(val: Any) -> Decimal:
     """
     Parse currency string/number into an exact Decimal quantized to 2 places.
@@ -209,6 +226,8 @@ class LedgerRow:
     balance: Optional[Decimal] = None
     raw_row: Dict[str, Any] = field(default_factory=dict)
     matched: bool = False
+    raw_date_cell: str = ""
+    date_inference_reason: str = "exact"
 
 
 @dataclass
@@ -487,6 +506,7 @@ class DeterministicReconciliationEngine:
                 if amt != Decimal("0.00"):
                     raw_d = clean_cells[1]
                     p_date: Optional[date] = None
+                    raw_date_cell, date_reason = classify_date_provenance(v1 if isinstance(v1, (datetime, date)) else raw_d)
                     if isinstance(v1, (datetime, date)):
                         p_date = v1.date() if isinstance(v1, datetime) else v1
                         last_valid_date = p_date
@@ -496,6 +516,8 @@ class DeterministicReconciliationEngine:
                             last_valid_date = p_date
                     elif last_valid_date:
                         p_date = last_valid_date
+                        raw_date_cell = ""
+                        date_reason = "blank_inherited"
 
                     raw_ref = clean_cells[0]
                     norm_ref = normalize_reference(raw_ref)
@@ -521,7 +543,9 @@ class DeterministicReconciliationEngine:
                         amount=amt,
                         direction=current_dir,
                         balance=None,
-                        raw_row={f"col_{i}": str(c) for i, c in enumerate(row)}
+                        raw_row={f"col_{i}": str(c) for i, c in enumerate(row)},
+                        raw_date_cell=raw_date_cell,
+                        date_inference_reason=date_reason,
                     )
                     all_rows.append(obj)
                     current_section_rows.append(obj)
@@ -662,6 +686,7 @@ class DeterministicReconciliationEngine:
             norm_ref = normalize_reference(raw_ref)
 
             raw_date = second_cell
+            raw_date_cell, date_reason = classify_date_provenance(raw_date)
             parsed_d = None
             if raw_date:
                 parsed_d = parse_flexible_date(raw_date)
@@ -671,6 +696,8 @@ class DeterministicReconciliationEngine:
                 # Continuation row: inherit last valid date in section
                 parsed_d = last_valid_date
                 raw_date = str(last_valid_date)
+                raw_date_cell = ""
+                date_reason = "blank_inherited"
 
             row_amount = Decimal("0.00")
             amt_col_idx = 2
@@ -711,7 +738,9 @@ class DeterministicReconciliationEngine:
                 amount=row_amount,
                 direction=current_direction,
                 balance=None,
-                raw_row={f"col_{i}": str(c) for i, c in enumerate(raw_cells)}
+                raw_row={f"col_{i}": str(c) for i, c in enumerate(raw_cells)},
+                raw_date_cell=raw_date_cell,
+                date_inference_reason=date_reason,
             )
 
             ledger_rows.append(row_obj)
@@ -823,6 +852,7 @@ class DeterministicReconciliationEngine:
             return ""
 
         raw_date = get_val("date")
+        raw_date_cell, date_reason = classify_date_provenance(raw_date)
         parsed_d = parse_flexible_date(raw_date)
 
         narration = unicodedata.normalize("NFC", get_val("narration"))
@@ -867,7 +897,9 @@ class DeterministicReconciliationEngine:
             amount=amount,
             direction=direction,
             balance=balance,
-            raw_row={f"col_{i}": str(c) for i, c in enumerate(cells)}
+            raw_row={f"col_{i}": str(c) for i, c in enumerate(cells)},
+            raw_date_cell=raw_date_cell,
+            date_inference_reason=date_reason,
         )
 
     # -------------------------------------------------------------------------
@@ -927,7 +959,9 @@ class DeterministicReconciliationEngine:
                     "bank_date": str(bs_match.date or bs_match.raw_date_str),
                     "bank_narration": bs_match.narration,
                     "bank_amount": f"{bs_match.amount:.2f}",
-                    "date_diff_days": abs((cb.date - bs_match.date).days) if (cb.date and bs_match.date) else 0
+                    "date_diff_days": abs((cb.date - bs_match.date).days) if (cb.date and bs_match.date) else 0,
+                    "raw_date_cell": cb.raw_date_cell,
+                    "date_inference_reason": cb.date_inference_reason,
                 })
                 match_id_counter += 1
 
@@ -967,7 +1001,9 @@ class DeterministicReconciliationEngine:
                     "bank_date": str(best_bs.date or best_bs.raw_date_str),
                     "bank_narration": best_bs.narration,
                     "bank_amount": f"{best_bs.amount:.2f}",
-                    "date_diff_days": abs((cb.date - best_bs.date).days)
+                    "date_diff_days": abs((cb.date - best_bs.date).days),
+                    "raw_date_cell": cb.raw_date_cell,
+                    "date_inference_reason": cb.date_inference_reason,
                 })
                 match_id_counter += 1
 
@@ -1016,7 +1052,9 @@ class DeterministicReconciliationEngine:
                     "bank_date": ",".join(str(b.date) for b in found_subset),
                     "bank_narration": " + ".join(b.narration for b in found_subset),
                     "bank_amount": f"{sum(b.amount for b in found_subset):.2f}",
-                    "date_diff_days": max(abs((cb.date - b.date).days) for b in found_subset)
+                    "date_diff_days": max(abs((cb.date - b.date).days) for b in found_subset),
+                    "raw_date_cell": cb.raw_date_cell,
+                    "date_inference_reason": cb.date_inference_reason,
                 })
                 match_id_counter += 1
 
@@ -1060,7 +1098,9 @@ class DeterministicReconciliationEngine:
                     "bank_date": str(bs.date or bs.raw_date_str),
                     "bank_narration": bs.narration,
                     "bank_amount": f"{bs.amount:.2f}",
-                    "date_diff_days": max(abs((bs.date - c.date).days) for c in found_subset)
+                    "date_diff_days": max(abs((bs.date - c.date).days) for c in found_subset),
+                    "raw_date_cell": found_subset[0].raw_date_cell if found_subset else bs.raw_date_cell,
+                    "date_inference_reason": found_subset[0].date_inference_reason if found_subset else bs.date_inference_reason,
                 })
                 match_id_counter += 1
 
@@ -1099,6 +1139,8 @@ class DeterministicReconciliationEngine:
                     "bank_amount": f"{bs.amount:.2f}",
                     "amount_difference": f"{abs(cb.amount - bs.amount):.2f}",
                     "is_transposed_digits": is_trans,
+                    "raw_date_cell": cb.raw_date_cell,
+                    "date_inference_reason": cb.date_inference_reason,
                     "notes": "Digit transposition detected." if is_trans else "Amount typo discrepancy."
                 })
                 exception_id_counter += 1
@@ -1120,6 +1162,8 @@ class DeterministicReconciliationEngine:
                     "narration": bs.narration,
                     "direction": bs.direction,
                     "amount": f"{bs.amount:.2f}",
+                    "raw_date_cell": bs.raw_date_cell,
+                    "date_inference_reason": bs.date_inference_reason,
                     "notes": "Direct bank charge, fee, or interest credit not yet entered in cashbook."
                 })
                 exception_id_counter += 1
@@ -1147,6 +1191,8 @@ class DeterministicReconciliationEngine:
                         "narration": r.narration,
                         "direction": r.direction,
                         "amount": f"{r.amount:.2f}",
+                        "raw_date_cell": r.raw_date_cell,
+                        "date_inference_reason": r.date_inference_reason,
                         "notes": f"Transaction date {r.date} is outside the active period."
                     })
                     exception_id_counter += 1
@@ -1175,6 +1221,8 @@ class DeterministicReconciliationEngine:
                         "narration": r.narration,
                         "direction": r.direction,
                         "amount": f"{r.amount:.2f}",
+                        "raw_date_cell": r.raw_date_cell,
+                        "date_inference_reason": r.date_inference_reason,
                         "notes": f"Duplicate identical row in {src}."
                     })
                     exception_id_counter += 1
@@ -1196,6 +1244,8 @@ class DeterministicReconciliationEngine:
                     "narration": cb.narration,
                     "direction": cb.direction,
                     "amount": f"{cb.amount:.2f}",
+                    "raw_date_cell": cb.raw_date_cell,
+                    "date_inference_reason": cb.date_inference_reason,
                     "notes": "Transaction entered in cashbook but not yet reflected in bank statement."
                 })
                 exception_id_counter += 1
@@ -1213,6 +1263,8 @@ class DeterministicReconciliationEngine:
                     "narration": bs.narration,
                     "direction": bs.direction,
                     "amount": f"{bs.amount:.2f}",
+                    "raw_date_cell": bs.raw_date_cell,
+                    "date_inference_reason": bs.date_inference_reason,
                     "notes": "Transaction reflected in bank statement but missing from cashbook."
                 })
                 exception_id_counter += 1

@@ -3012,6 +3012,46 @@ async function openReconciliationPanel() {
 window.openReconciliationPanel = openReconciliationPanel;
 
 
+function escapeDateCellHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatDateWithProvenance(record) {
+  if (!record) return 'N/A';
+  const parsedDate = escapeDateCellHtml(record.date || 'N/A');
+  const reason = record.date_inference_reason || 'exact';
+  const rawCell = record.raw_date_cell !== undefined && record.raw_date_cell !== null ? String(record.raw_date_cell) : '';
+
+  if (reason === 'exact') {
+    return parsedDate;
+  }
+
+  let rawDisplay = '';
+  let titleText = '';
+  if (reason === 'blank_inherited') {
+    rawDisplay = rawCell ? escapeDateCellHtml(rawCell) : 'blank cell';
+    titleText = 'Date inherited from prior row because original cell was blank';
+  } else if (reason === 'separator_normalized') {
+    rawDisplay = escapeDateCellHtml(rawCell || 'separator normalized');
+    titleText = `Normalized separator typo from raw cell: ${escapeDateCellHtml(rawCell)}`;
+  } else if (reason === 'devanagari_normalized') {
+    rawDisplay = escapeDateCellHtml(rawCell || 'Devanagari digits');
+    titleText = `Normalized Devanagari numerals from raw cell: ${escapeDateCellHtml(rawCell)}`;
+  } else {
+    rawDisplay = escapeDateCellHtml(rawCell || reason);
+    titleText = `Date provenance (${escapeDateCellHtml(reason)}): ${rawDisplay}`;
+  }
+
+  const safeReasonClass = escapeDateCellHtml(reason).replace(/[^a-zA-Z0-9_-]/g, '-');
+  return `<span class="date-provenance-cell">${parsedDate} <span class="date-provenance-pill date-provenance-${safeReasonClass}" title="${titleText}">raw: ${rawDisplay}</span></span>`;
+}
+window.formatDateWithProvenance = formatDateWithProvenance;
+
+
 function renderReconciliationExceptions(exceptions, summary, manifestSha) {
   currentReconciliationData = { exceptions, summary, manifestSha };
   const panel = document.getElementById('reconciliation-review-panel');
@@ -3088,7 +3128,7 @@ function renderReconciliationExceptions(exceptions, summary, manifestSha) {
       <td><code>${exc.exception_id}</code></td>
       <td><span class="badge badge-${exc.category}">${exc.category}</span></td>
       <td>${exc.source_ledger || 'both'}</td>
-      <td>${exc.date || 'N/A'}</td>
+      <td>${formatDateWithProvenance(exc)}</td>
       <td><code>${exc.reference || 'N/A'}</code></td>
       <td title="${exc.narration || ''}">${(exc.narration || '').substring(0, 40)}</td>
       <td><strong>₹${exc.amount || exc.cashbook_amount || '0.00'}</strong></td>
