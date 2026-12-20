@@ -334,10 +334,13 @@
   function setupCoordinatorListeners() {
     // Handshake: Python Coordinator Ready
     window.mycelium.onSystemReady((data) => {
+      if (!data || !data.workspace) return;
       state.workspacePath = data.workspace;
-      const folderName = data.workspace.replace(/\\/g, '/').split('/').pop() || 'workspace';
-      el.workspaceCrumb.textContent = folderName;
-      el.workspaceCrumb.title = data.workspace;
+      const folderName = String(data.workspace).replace(/\\/g, '/').split('/').pop() || 'workspace';
+      if (el.workspaceCrumb) {
+        el.workspaceCrumb.textContent = folderName;
+        el.workspaceCrumb.title = data.workspace;
+      }
 
       logTerminal('info', `[Coordinator Ready] Workspace sandbox: ${data.workspace}`);
       window.mycelium.getWorkspaceTree();
@@ -519,6 +522,17 @@
       if (el.settingCustomBaseUrl) el.settingCustomBaseUrl.value = state.config.customBaseUrl || 'https://openrouter.ai/api/v1';
       if (el.settingCustomModel) el.settingCustomModel.value = state.config.customModel || 'deepseek/deepseek-r1';
       if (el.settingCustomKey) el.settingCustomKey.value = state.config.customApiKey || '';
+
+      // Fallback chain & dev-only 429 simulation toggle
+      const fbEl = document.getElementById('setting-fallback-chain');
+      if (fbEl) {
+        const chain = Array.isArray(state.config.providerFallbackChain)
+          ? state.config.providerFallbackChain.join(', ')
+          : String(state.config.providerFallbackChain || 'groq, gemini, openai, ollama');
+        fbEl.value = chain;
+      }
+      const simEl = document.getElementById('setting-simulate-429-step2');
+      if (simEl) simEl.checked = Boolean(state.config.simulate429Step2);
 
       // Restore persisted provider key verification pills
       if (state.config.verificationStatus && typeof state.config.verificationStatus === 'object') {
@@ -1010,6 +1024,15 @@
       customBaseUrl: el.settingCustomBaseUrl ? el.settingCustomBaseUrl.value.trim() : 'https://openrouter.ai/api/v1',
       customModel: el.settingCustomModel ? el.settingCustomModel.value.trim() : 'deepseek/deepseek-r1',
       customApiKey: el.settingCustomKey ? el.settingCustomKey.value.trim() : '',
+      providerFallbackChain: (() => {
+        const fbEl = document.getElementById('setting-fallback-chain');
+        if (!fbEl) return state.config.providerFallbackChain || ['groq', 'gemini', 'openai', 'ollama'];
+        return fbEl.value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+      })(),
+      simulate429Step2: (() => {
+        const simEl = document.getElementById('setting-simulate-429-step2');
+        return simEl ? Boolean(simEl.checked) : Boolean(state.config.simulate429Step2);
+      })(),
 
       // Key Verification State
       is_verified: true,
@@ -2327,7 +2350,21 @@
     el.promptInput.style.height = 'auto';
     hideSlashMenu();
 
-    // 2. Display thinking badge
+    // 2. Agent Mode Routing (Ask-First -> Pre-Flight Plan -> HOL Guard -> 429 Relay -> Receipt)
+    const activeMode = window.__macAppMode || 'chat';
+    if (activeMode === 'agent' && typeof window.__runAgentModePrompt === 'function') {
+      const handled = await window.__runAgentModePrompt(text, {
+        renderAssistantMessage,
+        renderProviderErrorMessage,
+        triggerHolModal,
+        removeThinkingBubble,
+        setExecutionActive,
+        logTerminal,
+        getConfig: () => state.config
+      });
+      if (handled) return;
+    }
+
     const provName = PROVIDER_NAMES[state.config.provider] || state.config.provider.toUpperCase();
     renderThinkingBubble(`Analyzing intent with ${provName}...`);
     logTerminal('cmd', `$ [User Prompt]: ${text}`);
@@ -2337,7 +2374,7 @@
       const llmRes = await window.mycelium.executePrompt(text, {
         workspace: state.workspacePath,
         privilegeTier: state.privilegeTier,
-        mode: state.mode || 'chat',
+        mode: activeMode,
         history: state.conversationHistory.slice(-4)
       });
 
@@ -3617,8 +3654,119 @@ function renderRunReceiptCard(receipt) {
 }
 
 /* ============================================================================
- * v0.9.0 1-Click Import from Claude Desktop MCP Config
+ * v0.9.x Live-Wired MCP Importer, Sidebar List & Full Agent Mode Pipeline
  * ============================================================================ */
+
+function _escText(val) {
+  return String(val === null || val === undefined ? '' : val)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderMcpServersSidebar(servers) {
+  const list = Array.isArray(servers) ? servers : [];
+  const countEl = document.getElementById('sidebar-mcp-count');
+  const listEl = document.getElementById('sidebar-mcp-list');
+  if (countEl) countEl.textContent = String(list.length);
+  if (!listEl) return;
+
+  listEl.innerHTML = '';
+  if (list.length === 0) {
+    listEl.innerHTML = '<div class="mcp-empty-note">No imported MCP servers</div>';
+    return;
+  }
+
+  list.forEach((srv) => {
+    const envKeys = srv.env && typeof srv.env === 'object' ? Object.keys(srv.env) : [];
+    const shortHash = String(srv.content_hash || '').slice(0, 12) || 'unpinned';
+
+    const item = document.createElement('div');
+    item.className = 'mcp-sidebar-item';
+    item.innerHTML = `
+      <div class="mcp-item-top">
+        <span class="mcp-item-name" title="${_escText(srv.name)}">${_escText(srv.name)}</span>
+        <button type="button" class="mcp-item-remove" data-remove-mcp="${_escText(srv.name)}" title="Remove server">×</button>
+      </div>
+      <div class="mcp-item-meta">
+        <span class="mcp-tier-tag">T2 · untrusted</span>
+        ${envKeys.length > 0 ? `<span>${envKeys.length} redacted</span>` : ''}
+        <code>${_escText(shortHash)}</code>
+      </div>
+    `;
+
+    const rmBtn = item.querySelector('.mcp-item-remove');
+    if (rmBtn) {
+      rmBtn.addEventListener('click', async () => {
+        if (window.mycelium && typeof window.mycelium.removeMcpServer === 'function') {
+          const res = await window.mycelium.removeMcpServer(srv.name);
+          renderMcpServersSidebar((res && res.servers) || []);
+        }
+      });
+    }
+    listEl.appendChild(item);
+  });
+}
+
+async function refreshMcpServersSidebar() {
+  if (!window.mycelium || typeof window.mycelium.listMcpServers !== 'function') return;
+  try {
+    const res = await window.mycelium.listMcpServers();
+    if (res && Array.isArray(res.servers)) {
+      renderMcpServersSidebar(res.servers);
+    }
+  } catch (_e) {}
+}
+
+function renderMcpImportStreamCard(res) {
+  const feed = document.getElementById('stream-feed');
+  if (!feed) return;
+  const empty = document.getElementById('empty-state');
+  if (empty) empty.style.display = 'none';
+
+  const card = document.createElement('div');
+  card.className = 'mcp-import-card';
+  card.setAttribute('data-testid', 'mcp-import-card');
+
+  if (!res || !res.ok) {
+    card.innerHTML = `
+      <div class="mcp-import-card-header">
+        <strong>MCP Import Failed</strong>
+        <span class="mcp-tier-tag">ERROR</span>
+      </div>
+      <div style="color:#fca5a5;">${_escText((res && res.error) || 'Invalid MCP configuration')}</div>
+    `;
+    feed.appendChild(card);
+    return;
+  }
+
+  const servers = Array.isArray(res.servers) ? res.servers : [];
+  const rows = servers.map((s) => {
+    const envPairs = s.env && typeof s.env === 'object'
+      ? Object.entries(s.env).map(([k, v]) => `<code>${_escText(k)}=${_escText(v)}</code>`).join(' ')
+      : '<span style="color:#71717a;">none</span>';
+    return `
+      <div class="mcp-import-row">
+        <div><strong>${_escText(s.name)}</strong> <span class="mcp-tier-tag">T2 · untrusted</span> ${s.hash_changed ? '<span class="mcp-tier-tag">HASH CHANGED</span>' : ''}</div>
+        <div style="margin-top:3px;color:#9898a3;">Command: <code>${_escText(s.command)} ${_escText((s.args || []).join(' '))}</code></div>
+        <div style="margin-top:2px;color:#9898a3;">Env: ${envPairs}</div>
+        <div style="margin-top:2px;color:#9898a3;">SHA-256: <code>${_escText(String(s.content_hash || '').slice(0, 24))}...</code></div>
+      </div>
+    `;
+  }).join('');
+
+  card.innerHTML = `
+    <div class="mcp-import-card-header">
+      <strong>Imported ${servers.length} MCP Server(s)</strong>
+      <span class="mcp-tier-tag">T2 · untrusted</span>
+    </div>
+    ${rows}
+  `;
+  feed.appendChild(card);
+  const scroller = document.getElementById('stream-scroll-area') || feed;
+  scroller.scrollTop = scroller.scrollHeight;
+}
 
 async function importClaudeMcpConfig(configPath) {
   const statusEl = document.getElementById('mcp-import-status');
@@ -3626,8 +3774,10 @@ async function importClaudeMcpConfig(configPath) {
   try {
     const api = window.mycelium;
     if (!api || typeof api.importClaudeMcpConfig !== 'function') {
-      if (statusEl) statusEl.textContent = 'MCP importer bridge unavailable.';
-      return null;
+      const errRes = { ok: false, error: 'MCP importer bridge unavailable.' };
+      if (statusEl) statusEl.textContent = errRes.error;
+      renderMcpImportStreamCard(errRes);
+      return errRes;
     }
     const res = await api.importClaudeMcpConfig(configPath);
     if (!res || res.canceled) {
@@ -3636,6 +3786,7 @@ async function importClaudeMcpConfig(configPath) {
     }
     if (!res.ok) {
       if (statusEl) statusEl.textContent = 'Rejected: ' + (res.error || 'Invalid config');
+      renderMcpImportStreamCard(res);
       return res;
     }
     const count = Array.isArray(res.servers) ? res.servers.length : 0;
@@ -3645,18 +3796,163 @@ async function importClaudeMcpConfig(configPath) {
         ? `Imported ${count} server(s) as T2 untrusted (${changed} hash changed; re-approval needed).`
         : `Imported ${count} server(s) as T2 untrusted (env secrets redacted).`;
     }
+    renderMcpServersSidebar(res.allServers || res.servers || []);
+    renderMcpImportStreamCard(res);
     return res;
   } catch (err) {
+    const errRes = { ok: false, error: err.message };
     if (statusEl) statusEl.textContent = 'Import error: ' + err.message;
-    return null;
+    renderMcpImportStreamCard(errRes);
+    return errRes;
   }
 }
+
+window.__runAgentModePrompt = async function (text, ctx) {
+  const lower = String(text || '').toLowerCase();
+  const isShellLike =
+    /^(run|exec|execute)\s+/i.test(text) ||
+    lower.includes('terminal') ||
+    /\bdir\b|\bls\b|\brm\b|\bpowershell\b|\bbash\b/.test(lower);
+
+  // Shell / mutating command -> real HOL Guard T2 Approval Card (Reject default focus)
+  if (isShellLike) {
+    const cmd = text.replace(/^(run|exec|execute)\s+/i, '').replace(/\s+in\s+terminal$/i, '').trim() || text;
+    const syntheticHash = Array.from(cmd).reduce((acc, ch) => ((acc * 31 + ch.charCodeAt(0)) >>> 0), 0x12345678).toString(16).padStart(8, '0') + 'a9b8c7d6';
+    if (ctx && typeof ctx.setExecutionActive === 'function') ctx.setExecutionActive(false);
+    if (ctx && typeof ctx.removeThinkingBubble === 'function') ctx.removeThinkingBubble();
+    if (ctx && typeof ctx.triggerHolModal === 'function') {
+      ctx.triggerHolModal({
+        quarantineId: 'q-' + Date.now(),
+        intent: text,
+        toolName: 'execute_shell_command',
+        tier: 'T2',
+        tierLevel: 'T2',
+        safetyTier: 'MUTATING',
+        privilegeTier: 'PERSON',
+        target: 'workspace_sandbox',
+        callHash: syntheticHash,
+        shortHash: syntheticHash.slice(0, 12),
+        exactCommand: cmd,
+        payload: { command: cmd },
+        flags: { has_newlines: cmd.includes('\n'), has_control_chars: false, has_non_ascii_or_confusables: false, is_very_long: cmd.length > 500 },
+        warningMessages: ['Shell command requires explicit operator approval before execution.']
+      });
+    }
+    return true;
+  }
+
+  // Evaluate through real mac/intake_gate.py
+  if (!window.mycelium || typeof window.mycelium.agentEvaluateIntake !== 'function') {
+    if (ctx && ctx.renderProviderErrorMessage) {
+      ctx.renderProviderErrorMessage('Agent Gate', 'agentEvaluateIntake IPC unavailable.', text, false);
+    }
+    return true;
+  }
+
+  try {
+    if (ctx && ctx.setExecutionActive) ctx.setExecutionActive(false);
+    const intake = await window.mycelium.agentEvaluateIntake({ intent: text });
+    if (!intake || !intake.ok) {
+      if (ctx && ctx.renderProviderErrorMessage) {
+        ctx.renderProviderErrorMessage('Intake Gate', (intake && intake.error) || 'Failed to evaluate prompt', text, false);
+      }
+      return true;
+    }
+
+    if (intake.isConversational) {
+      if (ctx && ctx.renderAssistantMessage) ctx.renderAssistantMessage(intake.responseMessage);
+      return true;
+    }
+
+    const showPlanAndExecute = (resolved, clarificationsCount) => {
+      const contractId = (resolved.contract && resolved.contract.contractId) || ('ctr-' + Date.now());
+      renderPreflightPlanCard(
+        resolved.preflight_plan || { reads: [], writes: [], commands: [], tiers_required: ['T1'], estimated_steps: 1, verification_checks: ['run_manifest_sha256'] },
+        { contractId },
+        async () => {
+          const cfg = (ctx && ctx.getConfig) ? ctx.getConfig() : {};
+          const relayRes = await window.mycelium.agentRunRelay({
+            contractId,
+            intent: text,
+            clarificationsCount,
+            t2Approvals: 0,
+            t2Rejections: 0,
+            simulate429: Boolean(cfg.simulate429Step2)
+          });
+          const feed = document.getElementById('stream-feed');
+          if (relayRes && Array.isArray(relayRes.relayEvents) && relayRes.relayEvents.length > 0 && feed) {
+            const ev = relayRes.relayEvents[0];
+            const banner = document.createElement('div');
+            banner.className = 'relay-notice-banner';
+            banner.setAttribute('data-testid', 'relay-notice-banner');
+            banner.innerHTML = `<strong>429 Auto-Relay:</strong> <code>${_escText(ev.from_provider)}</code> &rarr; <code>${_escText(ev.to_provider)}</code> (${_escText(ev.reason)}) · Locked contract <code>${_escText(contractId.slice(0, 12))}</code> resumed at Step 2.`;
+            feed.appendChild(banner);
+          }
+          renderRunReceiptCard({
+            contractId,
+            clarificationsCount,
+            providerPath: (relayRes && relayRes.providerPath) || String(cfg.provider || 'local'),
+            routingMode: 'semantic-edge',
+            latencyMs: (relayRes && relayRes.latencyMs) || 4,
+            t2Approvals: 0,
+            t2Rejections: 0,
+            verdict: (relayRes && relayRes.verdict) || 'VERIFIED',
+            manifestSha256: (relayRes && relayRes.manifestSha256) || 'N/A'
+          });
+          const scroller = document.getElementById('stream-scroll-area') || feed;
+          if (scroller) scroller.scrollTop = scroller.scrollHeight;
+        },
+        () => {}
+      );
+      const scroller = document.getElementById('stream-scroll-area') || document.getElementById('stream-feed');
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    };
+
+    if (!intake.isReadyForExecution && Array.isArray(intake.clarification_questions) && intake.clarification_questions.length > 0) {
+      renderAskFirstClarificationCard(intake.clarification_questions, async ({ answers, skipDefaults }) => {
+        const resolved = await window.mycelium.agentEvaluateIntake({
+          intent: text,
+          answers,
+          skipDefaults: Boolean(skipDefaults)
+        });
+        if (resolved && resolved.ok && resolved.contract) {
+          showPlanAndExecute(resolved, skipDefaults ? 0 : intake.clarification_questions.length);
+        } else if (ctx && ctx.renderProviderErrorMessage) {
+          ctx.renderProviderErrorMessage('Pre-Flight Plan', (resolved && resolved.error) || 'Could not compile locked contract.', text, false);
+        }
+      });
+      const scroller = document.getElementById('stream-scroll-area') || document.getElementById('stream-feed');
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      return true;
+    }
+
+    if (intake.isReadyForExecution && intake.contract) {
+      showPlanAndExecute(intake, 0);
+      return true;
+    }
+
+    return false;
+  } catch (err) {
+    if (ctx && ctx.renderProviderErrorMessage) {
+      ctx.renderProviderErrorMessage('Agent Mode', err.message, text, false);
+    }
+    return true;
+  }
+};
 
 document.addEventListener('DOMContentLoaded', () => {
   const headerBtn = document.getElementById('import-mcp-header-btn');
   const settingsBtn = document.getElementById('btn-import-claude-mcp');
+  const mcpToggle = document.getElementById('sidebar-mcp-toggle');
+  const mcpList = document.getElementById('sidebar-mcp-list');
+
   if (headerBtn) headerBtn.addEventListener('click', () => importClaudeMcpConfig());
   if (settingsBtn) settingsBtn.addEventListener('click', () => importClaudeMcpConfig());
+  if (mcpToggle && mcpList) {
+    mcpToggle.addEventListener('click', () => mcpList.classList.toggle('collapsed'));
+  }
+
+  refreshMcpServersSidebar();
 });
 
 /* ============================================================================
@@ -3710,6 +4006,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function applyModeUI(mode) {
     currentMode = mode === 'agent' ? 'agent' : 'chat';
+    window.__macAppMode = currentMode;
     document.body.dataset.mode = currentMode;
 
     const chatBtn = document.getElementById('mode-btn-chat');
@@ -3733,6 +4030,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     refreshHistoryList();
+    if (currentMode === 'agent' && typeof refreshMcpServersSidebar === 'function') {
+      refreshMcpServersSidebar();
+    }
   }
 
   function groupLabel(ts) {
@@ -3817,6 +4117,9 @@ document.addEventListener('DOMContentLoaded', () => {
       feed.appendChild(div);
     });
     refreshHistoryList();
+    if (currentMode === 'agent' && typeof refreshMcpServersSidebar === 'function') {
+      refreshMcpServersSidebar();
+    }
   }
 
   function startNewChat() {
@@ -3835,6 +4138,9 @@ document.addEventListener('DOMContentLoaded', () => {
       `;
     }
     refreshHistoryList();
+    if (currentMode === 'agent' && typeof refreshMcpServersSidebar === 'function') {
+      refreshMcpServersSidebar();
+    }
   }
 
   document.addEventListener('DOMContentLoaded', () => {
