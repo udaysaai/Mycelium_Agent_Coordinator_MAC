@@ -978,6 +978,8 @@
     switchProviderPanel(desiredTab);
   }
 
+  const _liveModelsFetched = {};
+
   function switchProviderPanel(targetTabId) {
     if (el.hubProviderSelect) {
       el.hubProviderSelect.value = targetTabId;
@@ -997,6 +999,20 @@
         pill.classList.remove('active');
       }
     });
+
+    // Auto-fetch live model list once when opening a provider tab with a saved key
+    const tabToProvider = {
+      'tab-groq': { prov: 'groq', hasKey: Boolean(state.config.groqApiKey) },
+      'tab-gemini': { prov: 'gemini', hasKey: Boolean(state.config.geminiApiKey) },
+      'tab-openai': { prov: 'openai', hasKey: Boolean(state.config.openaiApiKey) },
+      'tab-anthropic': { prov: 'claude', hasKey: Boolean(state.config.anthropicApiKey) },
+      'tab-ollama': { prov: 'ollama', hasKey: true }
+    };
+    const info = tabToProvider[targetTabId];
+    if (info && info.hasKey && !_liveModelsFetched[info.prov] && typeof runProviderKeyValidation === 'function') {
+      _liveModelsFetched[info.prov] = true;
+      runProviderKeyValidation(info.prov);
+    }
   }
 
   function closeSettingsModal() {
