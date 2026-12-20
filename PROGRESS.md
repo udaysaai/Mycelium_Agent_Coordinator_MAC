@@ -67,7 +67,8 @@
 | **v0.9.0-S3-RED** | `2b5d0d4` | Added tests/test_provider_auto_relay.py testing mid-task HTTP 429 relay, receipt preservation, and exhaustion checkpointing [RED]. | v0.9.0-S3-GREEN |
 | **v0.9.0-S3-GREEN** | `3655350` | Implemented mac/provider_relay.py and wired providerFallbackChain + dev-only simulate429Step2 toggle [GREEN]. | v0.9.0-RELEASE |
 | **v0.9.0-RELEASE** | `e545a9f` | Bumped mycelium_desktop/package.json to 0.9.0 and added tests/test_run_receipt_card.py. | v0.9.0-EVIDENCE |
-| **v0.9.0-EVIDENCE** | `local-tag-v0.9.0` | Verified 220/220 pytest (0 skipped), 20/20 mutations killed by assertion, 0 banned words, 0 private-data matches; fresh clone evidence saved to evidence/fresh_clone_v09.txt (SHA-256: F39E6DAD4F941CD0DAE4875D90BDB1EB54A6B63739F51F6DFFF4BF01B3652201). | Complete |
+| **v0.9.0-EVIDENCE** | `local-tag-v0.9.0` | Verified 220/220 pytest (0 skipped), 20/20 mutations killed by assertion, 0 banned words, 0 private-data matches; fresh clone evidence saved to evidence/fresh_clone_v09.txt (SHA-256: F39E6DAD4F941CD0DAE4875D90BDB1EB54A6B63739F51F6DFFF4BF01B3652201). | v0.9.1-UI-FIX |
+| **v0.9.1-UI-FIX** | `16b4843` | Fixed live chat error handling (no silent daemon fallback), deduplicated /mesh table card, added workspace_resolver.js (Documents/MAC-Workspace when packaged), imported execFile in main.js, and applied calm neutral dark theme (#141416) with simplified header/sidebar/composer. | Complete |
 
 ---
 
