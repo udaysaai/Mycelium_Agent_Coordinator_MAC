@@ -65,6 +65,11 @@
           <span>Reconciliation</span>
         </button>
 
+        <!-- 1-Click Claude Desktop MCP Import Quick Action -->
+        <button id="import-mcp-header-btn" class="titlebar-btn" title="Import MCP servers from Claude Desktop config as T2 untrusted">
+          <span>Import MCP Config</span>
+        </button>
+
         <!-- Settings Modal Button -->
         <button id="settings-btn" class="titlebar-btn" title="Settings & Multi-Provider LLM Gateway">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -754,6 +759,18 @@
                   <span class="label-tag">Default Endpoint</span>
                 </div>
                 <input type="text" id="setting-registry-url" class="settings-input" value="http://127.0.0.1:8000/api/v1">
+              </div>
+
+              <!-- 1-Click Claude Desktop MCP Import -->
+              <div class="settings-field">
+                <div class="label-row">
+                  <label>Import from Claude Desktop</label>
+                  <span class="label-tag">Imported as T2 Untrusted</span>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <button type="button" id="btn-import-claude-mcp" class="titlebar-btn">Import MCP Config</button>
+                  <span id="mcp-import-status" style="font-size:11.5px;color:#94a3b8;">No external config imported.</span>
+                </div>
               </div>
 
               <!-- Enterprise Key -->

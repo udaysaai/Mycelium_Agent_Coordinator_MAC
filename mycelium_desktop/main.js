@@ -1431,6 +1431,48 @@ ipcMain.handle('registry:launch', async () => {
   return launchLocalRegistryServer();
 });
 
+// 1-Click Claude Desktop MCP Config Importer (v0.9.0)
+ipcMain.handle('mcp:import-claude-config', async (_event, payload) => {
+  const rootDir = path.resolve(__dirname, '..');
+  let targetPath = payload?.configPath || '';
+  if (!targetPath) {
+    const sel = await dialog.showOpenDialog(mainWindow, {
+      title: 'Select claude_desktop_config.json',
+      properties: ['openFile'],
+      filters: [{ name: 'JSON Config', extensions: ['json'] }]
+    });
+    if (sel.canceled || !sel.filePaths || !sel.filePaths[0]) {
+      return { canceled: true, servers: [], warnings: [] };
+    }
+    targetPath = sel.filePaths[0];
+  }
+
+  return new Promise((resolve) => {
+    const pythonCmd = process.platform === 'win32' ? 'python' : 'python3';
+    const pyScript = [
+      'import sys, json',
+      `sys.path.insert(0, ${JSON.stringify(path.join(rootDir, 'mac'))})`,
+      'from mcp_importer import ClaudeMCPImporter, MCPImportError',
+      'try:',
+      `    res = ClaudeMCPImporter().import_config(${JSON.stringify(targetPath)})`,
+      '    print(json.dumps({"ok": True, **res.to_preview_dict()}))',
+      'except MCPImportError as exc:',
+      '    print(json.dumps({"ok": False, "error": str(exc)}))'
+    ].join('\n');
+
+    execFile(pythonCmd, ['-c', pyScript], { encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 }, (err, stdout) => {
+      if (err) {
+        return resolve({ ok: false, error: err.message });
+      }
+      try {
+        resolve(JSON.parse(stdout.trim()));
+      } catch (parseErr) {
+        resolve({ ok: false, error: 'Failed to parse importer output: ' + parseErr.message });
+      }
+    });
+  });
+});
+
 // Multi-provider LLM prompt executor
 ipcMain.handle('llm:prompt', async (_event, { prompt, context }) => {
   return executeLLMPrompt(prompt, context);

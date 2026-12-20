@@ -3420,3 +3420,46 @@ function renderRunReceiptCard(receipt) {
   feed.appendChild(card);
   return card;
 }
+
+/* ============================================================================
+ * v0.9.0 1-Click Import from Claude Desktop MCP Config
+ * ============================================================================ */
+
+async function importClaudeMcpConfig(configPath) {
+  const statusEl = document.getElementById('mcp-import-status');
+  if (statusEl) statusEl.textContent = 'Validating MCP config...';
+  try {
+    const api = window.mycelium;
+    if (!api || typeof api.importClaudeMcpConfig !== 'function') {
+      if (statusEl) statusEl.textContent = 'MCP importer bridge unavailable.';
+      return null;
+    }
+    const res = await api.importClaudeMcpConfig(configPath);
+    if (!res || res.canceled) {
+      if (statusEl) statusEl.textContent = 'Import canceled.';
+      return null;
+    }
+    if (!res.ok) {
+      if (statusEl) statusEl.textContent = 'Rejected: ' + (res.error || 'Invalid config');
+      return res;
+    }
+    const count = Array.isArray(res.servers) ? res.servers.length : 0;
+    const changed = (res.servers || []).filter((s) => s.hash_changed).length;
+    if (statusEl) {
+      statusEl.textContent = changed > 0
+        ? `Imported ${count} server(s) as T2 untrusted (${changed} hash changed; re-approval needed).`
+        : `Imported ${count} server(s) as T2 untrusted (env secrets redacted).`;
+    }
+    return res;
+  } catch (err) {
+    if (statusEl) statusEl.textContent = 'Import error: ' + err.message;
+    return null;
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const headerBtn = document.getElementById('import-mcp-header-btn');
+  const settingsBtn = document.getElementById('btn-import-claude-mcp');
+  if (headerBtn) headerBtn.addEventListener('click', () => importClaudeMcpConfig());
+  if (settingsBtn) settingsBtn.addEventListener('click', () => importClaudeMcpConfig());
+});

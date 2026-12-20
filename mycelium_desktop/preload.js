@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('mycelium', {
   checkRegistryHealth: (registryUrl) => ipcRenderer.invoke('registry:health', registryUrl),
   discoverRegistry: (query, registryUrl) => ipcRenderer.invoke('registry:discover', { query, registryUrl }),
   launchRegistry: () => ipcRenderer.invoke('registry:launch'),
+  importClaudeMcpConfig: (configPath) => ipcRenderer.invoke('mcp:import-claude-config', { configPath }),
 
   // Multi-Provider LLM Gateway & Validation
   executePrompt: (prompt, context) => ipcRenderer.invoke('llm:prompt', { prompt, context }),
