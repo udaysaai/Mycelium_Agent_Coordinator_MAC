@@ -19,63 +19,27 @@
   </script>
 </head>
 <body>
-  <!-- Ambient High-Energy Neon Carbon Glows -->
-  <div class="ambient-glow glow-top-right"></div>
-  <div class="ambient-glow glow-bottom-left"></div>
-  <div class="ambient-glow glow-center"></div>
-
   <div class="window-frame">
-    <!-- Draggable App Header / Titlebar -->
+    <!-- Minimal Single-Row Header -->
     <header class="titlebar">
       <div class="titlebar-drag-region">
         <div class="titlebar-brand">
-          <div class="brand-glyph-aura">
-            <div class="brand-glyph">
-              <img src="../assets/icon.png" alt="Mycelium" class="brand-logo-img">
-            </div>
-          </div>
-          <span class="brand-title">MYCELIUM</span>
-          <span class="brand-subtag">ENGINE</span>
-          <span class="workspace-crumb" id="workspace-crumb">workspace</span>
+          <img src="../assets/icon.png" alt="MAC" class="brand-logo-img calm-logo">
+          <span class="brand-title">MAC</span>
+          <button type="button" class="workspace-crumb calm-folder-pill" id="workspace-crumb" title="Click to choose workspace folder">MAC-Workspace</button>
         </div>
       </div>
 
       <div class="titlebar-actions">
-        <!-- Live Registry Network Badge -->
-        <div id="nodes-active-badge" class="network-badge" title="Inspect Active Mesh Nodes & Capabilities (/mesh)">
-          <span class="mesh-ping-dot" id="registry-ping-dot" style="background: #00ff9d;"></span>
-          <span id="registry-badge-text">• AUTONOMOUS ENGINE • READY</span>
-        </div>
+        <button id="import-mcp-header-btn" class="titlebar-btn" title="Import MCP servers from Claude Desktop config">
+          <span>Import MCP</span>
+        </button>
 
-        <!-- Terminal Toggle -->
-        <button id="toggle-drawer-btn" class="titlebar-btn" title="Toggle Terminal & Diff Drawer">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-            <rect x="2" y="2" width="12" height="12" rx="2"></rect>
-            <path d="M2 10.5h12"></path>
-          </svg>
+        <button id="toggle-drawer-btn" class="titlebar-btn" title="Toggle Terminal Drawer">
           <span>Terminal</span>
         </button>
 
-        <!-- Reconciliation Review Button -->
-        <button id="recon-review-nav-btn" class="titlebar-btn" title="Reconciliation and Ledger Audit Review">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-            <rect x="2" y="3" width="12" height="10" rx="2"></rect>
-            <path d="M4 6.5h8M4 9.5h5"></path>
-          </svg>
-          <span>Reconciliation</span>
-        </button>
-
-        <!-- 1-Click Claude Desktop MCP Import Quick Action -->
-        <button id="import-mcp-header-btn" class="titlebar-btn" title="Import MCP servers from Claude Desktop config as T2 untrusted">
-          <span>Import MCP Config</span>
-        </button>
-
-        <!-- Settings Modal Button -->
-        <button id="settings-btn" class="titlebar-btn" title="Settings & Multi-Provider LLM Gateway">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-            <circle cx="8" cy="8" r="2.3"></circle>
-            <path d="M8 1.5v1.2M8 13.3v1.2M1.5 8h1.2M13.3 8h1.2M3.4 3.4l.85.85M11.75 11.75l.85.85M3.4 12.6l.85-.85M11.75 4.25l.85-.85"></path>
-          </svg>
+        <button id="settings-btn" class="titlebar-btn" title="Settings">
           <span>Settings</span>
         </button>
       </div>
@@ -107,18 +71,14 @@
           </div>
         </div>
 
-        <!-- Electric Mesh Status Footer -->
-        <div class="sidebar-footer" id="vector-mesh-status">
-          <div class="mesh-status-indicator" id="mesh-status-tooltip" title="Click to test registry connection">
-            <div class="pulse-wrapper">
-              <span class="status-pulse-core" id="footer-pulse-core"></span>
-              <span class="status-pulse-ring" id="footer-pulse-ring"></span>
-            </div>
-            <div class="mesh-footer-text">
-              <span class="mesh-status-text" id="footer-status-text">Autonomous Engine Active</span>
-              <span class="mesh-status-sub" id="footer-provider-text">Groq LLM Gateway</span>
-            </div>
-            <span class="mesh-latency-pill" id="footer-latency-pill" style="color: #00ff9d;">READY</span>
+        <!-- Quiet Status Footer -->
+        <div class="sidebar-footer calm-sidebar-footer" id="vector-mesh-status" title="Open Settings">
+          <div class="mesh-status-indicator" id="mesh-status-tooltip">
+            <span class="calm-status-dot" id="footer-pulse-core"></span>
+            <span class="status-pulse-ring" id="footer-pulse-ring" style="display:none;"></span>
+            <span class="calm-footer-model" id="footer-status-text">Llama 3.3 70B</span>
+            <span id="footer-provider-text" style="display:none;"></span>
+            <span id="footer-latency-pill" style="display:none;"></span>
           </div>
         </div>
       </aside>
@@ -143,61 +103,13 @@
             <button id="launch-registry-banner-btn" class="launch-registry-action-btn">Launch Local Registry</button>
           </div>
 
-          <!-- Energetic Designer Empty State -->
-          <div class="empty-state" id="empty-state">
-            <div class="empty-hero-visual">
-              <div class="hero-halo"></div>
-              <div class="empty-glyph">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
-                  <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path>
-                </svg>
-              </div>
-            </div>
-            <h2 class="gradient-text">What would you like to build or automate?</h2>
-            <p>Autonomous LLM reasoning, live semantic discovery, and isolated split-execution.</p>
-            
-            <!-- Energetic Starter Chips -->
-            <div class="starter-chips">
-              <button class="starter-chip chip-emerald" data-prompt="Query real-time host node diagnostics and platform telemetry">
-                <span class="chip-icon">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
-                  </svg>
-                </span>
-                <span class="chip-label">Inspect System Diagnostics</span>
-                <span class="chip-speed">Fast-Path</span>
-              </button>
-              <button class="starter-chip chip-amber" data-prompt="Read workspace configuration file node_config.json">
-                <span class="chip-icon">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path>
-                    <polyline points="13 2 13 9 20 9"></polyline>
-                  </svg>
-                </span>
-                <span class="chip-label">Read node_config.json</span>
-                <span class="chip-speed">Fast-Path</span>
-              </button>
-              <button class="starter-chip chip-coral" data-prompt="Execute dir shell command to enumerate workspace files">
-                <span class="chip-icon">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                  </svg>
-                </span>
-                <span class="chip-label">Run Terminal Task (HOL Guard)</span>
-                <span class="chip-speed">Quarantine</span>
-              </button>
-              <button class="starter-chip chip-cyan" id="starter-recon-chip" data-prompt="/reconcile">
-                <span class="chip-icon">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                    <polyline points="14 2 14 8 20 8"></polyline>
-                    <line x1="16" y1="13" x2="8" y2="13"></line>
-                    <line x1="16" y1="17" x2="8" y2="17"></line>
-                  </svg>
-                </span>
-                <span class="chip-label">Reconciliation Review Panel</span>
-                <span class="chip-speed">Audit Gate</span>
-              </button>
+          <!-- Calm Minimal Empty State -->
+          <div class="empty-state calm-empty-state" id="empty-state">
+            <h2 class="calm-empty-title">How can I help?</h2>
+            <div class="calm-starter-links">
+              <button type="button" class="calm-starter-link" id="starter-open-folder">Open a folder</button>
+              <span class="calm-starter-sep">&middot;</span>
+              <button type="button" class="calm-starter-link" id="starter-import-mcp">Import Claude MCP config</button>
             </div>
           </div>
         </div>
@@ -215,37 +127,34 @@
             </div>
           </div>
 
-          <div class="input-dock">
+          <div class="input-dock calm-composer">
             <textarea
               id="prompt-input"
               class="dock-textarea"
-              placeholder="Ask Mycelium to inspect code, run terminal tasks, or type / for commands..."
+              placeholder="Message MAC... (type / for commands)"
               rows="1"
             ></textarea>
 
             <div class="dock-bottom-bar">
               <div class="dock-left-controls">
-                <button id="privilege-toggle" class="privilege-pill" title="Toggle Execution Privilege">
+                <button id="privilege-toggle" class="privilege-pill" style="display:none;" title="Toggle Execution Privilege">
                   <span class="privilege-dot"></span>
-                  <span id="privilege-label">PERSON (Foreground)</span>
+                  <span id="privilege-label">PERSON</span>
                 </button>
-                <div class="mesh-ready-badge" id="active-model-badge">
-                  <span class="model-verified-dot unverified" id="active-model-verified-dot" title="Key Verification Status"></span>
-                  <span class="ready-spark">#</span>
-                  <span id="active-model-label">Groq Llama 3.3 70B</span>
+                <div class="calm-model-pill" id="active-model-badge" title="Change model in Settings">
+                  <span class="calm-status-dot unverified" id="active-model-verified-dot"></span>
+                  <span id="active-model-label">Llama 3.3 70B</span>
                 </div>
-                <!-- Zero-Token-Waste Session Tally Badge -->
-                <div class="token-counter-badge" id="token-counter-badge" title="Live session tokens and estimated cost">
-                  <span class="token-icon">~</span>
-                  <span id="token-counter-text">Session Tokens: ~0 (Est: $0.00)</span>
+                <div class="calm-token-estimate" id="token-counter-badge" title="Estimated session tokens">
+                  <span id="token-counter-text">~0 tokens</span>
                 </div>
               </div>
 
               <div class="dock-right-controls">
-                <span class="key-hint" id="send-key-hint">Enter</span>
-                <button id="send-btn" class="send-btn" title="Send Request">
-                  <svg viewBox="0 0 16 16" fill="currentColor" id="send-btn-icon">
-                    <path d="M3.2 2.2a.75.75 0 01.8-.1l9.5 5a.75.75 0 010 1.3l-9.5 5a.75.75 0 01-1-.9L4.8 8 2.5 3.5a.75.75 0 01.7-1.3z"></path>
+                <span class="key-hint" id="send-key-hint" style="display:none;">Enter</span>
+                <button id="send-btn" class="send-btn calm-send-btn" title="Send message">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" id="send-btn-icon">
+                    <path d="M8 12.5V3.5M4 7.5l4-4 4 4"></path>
                   </svg>
                   <span id="send-btn-label" class="send-btn-label hidden" style="display: none;">Stop</span>
                 </button>

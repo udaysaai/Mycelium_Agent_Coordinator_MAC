@@ -983,21 +983,24 @@
 
       if (res.online) {
         // Online Mesh Registry Connected
-        el.registryBadge.classList.add('online');
-        el.registryBadge.classList.remove('offline');
-        el.registryBadgeText.textContent = `• ${res.total} NODES ACTIVE • ${res.latencyMs.toFixed(0)}ms`;
-        el.registryPingDot.style.background = '#00ff9d';
+        if (el.registryBadge) {
+          el.registryBadge.classList.add('online');
+          el.registryBadge.classList.remove('offline');
+        }
+        if (el.registryBadgeText) el.registryBadgeText.textContent = `${res.total} nodes`;
+        if (el.registryPingDot) el.registryPingDot.style.background = '#3fb950';
 
         // Keep In-Stream Alert Banner Permanently Hidden
-        el.registryAlertBanner.classList.add('hidden');
-        el.registryAlertBanner.style.display = 'none';
+        if (el.registryAlertBanner) {
+          el.registryAlertBanner.classList.add('hidden');
+          el.registryAlertBanner.style.display = 'none';
+        }
 
-        // Sidebar Footer Status
-        el.footerStatusText.textContent = `Vector-Mesh Active (${res.total} nodes)`;
-        el.footerLatencyPill.textContent = `${res.latencyMs.toFixed(0)}ms`;
-        el.footerLatencyPill.style.color = '#00ff9d';
-        el.footerPulseCore.style.background = '#00ff9d';
-        el.footerPulseRing.style.borderColor = 'rgba(0, 255, 157, 0.4)';
+        // Sidebar Footer Status (quiet)
+        if (el.footerStatusText) el.footerStatusText.textContent = el.activeModelLabel ? el.activeModelLabel.textContent : 'Llama 3.3 70B';
+        if (el.footerLatencyPill) el.footerLatencyPill.textContent = '';
+        if (el.footerPulseCore) el.footerPulseCore.style.background = '#3fb950';
+        if (el.footerPulseRing) el.footerPulseRing.style.borderColor = 'transparent';
 
         // Settings Modal Status Strip
         if (el.settingsStatusDot) el.settingsStatusDot.className = 'status-dot-emerald';
@@ -1007,22 +1010,25 @@
           logTerminal('success', `[Registry Mesh] Synced: ${res.total} nodes online (${res.latencyMs.toFixed(1)}ms).`);
         }
       } else {
-        // Autonomous Engine Mode: Confident, Active, Ready (No false "Offline" alarms)
-        el.registryBadge.classList.add('online');
-        el.registryBadge.classList.remove('offline');
-        el.registryBadgeText.textContent = `• AUTONOMOUS ENGINE • READY`;
-        el.registryPingDot.style.background = '#00ff9d';
+        // Standalone Mode (quiet, no alarms, no neon)
+        if (el.registryBadge) {
+          el.registryBadge.classList.add('online');
+          el.registryBadge.classList.remove('offline');
+        }
+        if (el.registryBadgeText) el.registryBadgeText.textContent = 'Local';
+        if (el.registryPingDot) el.registryPingDot.style.background = '#3fb950';
 
         // Keep In-Stream Alert Banner Permanently Hidden
-        el.registryAlertBanner.classList.add('hidden');
-        el.registryAlertBanner.style.display = 'none';
+        if (el.registryAlertBanner) {
+          el.registryAlertBanner.classList.add('hidden');
+          el.registryAlertBanner.style.display = 'none';
+        }
 
-        // Sidebar Footer Status: Active & Operational
-        el.footerStatusText.textContent = 'Autonomous Engine Active';
-        el.footerLatencyPill.textContent = 'READY';
-        el.footerLatencyPill.style.color = '#00ff9d';
-        el.footerPulseCore.style.background = '#00ff9d';
-        el.footerPulseRing.style.borderColor = 'rgba(0, 255, 157, 0.4)';
+        // Sidebar Footer Status: quiet model name
+        if (el.footerStatusText) el.footerStatusText.textContent = el.activeModelLabel ? el.activeModelLabel.textContent : 'Llama 3.3 70B';
+        if (el.footerLatencyPill) el.footerLatencyPill.textContent = '';
+        if (el.footerPulseCore) el.footerPulseCore.style.background = '#3fb950';
+        if (el.footerPulseRing) el.footerPulseRing.style.borderColor = 'transparent';
 
         // Settings Modal Status Strip
         if (el.settingsStatusDot) el.settingsStatusDot.className = 'status-dot-amber';
@@ -2101,6 +2107,10 @@
           </tbody>
         </table>
       `;
+      // Replace any previous mesh table card so it never floods the chat feed
+      if (el.streamFeed) {
+        el.streamFeed.querySelectorAll('.mesh-table-card').forEach((oldCard) => oldCard.remove());
+      }
       el.streamFeed.appendChild(card);
       scrollToBottom();
       logTerminal('info', `[Mesh Table] Rendered ${agents.length} discoverable capabilities.`);
@@ -2200,24 +2210,23 @@
         return;
       }
 
-      // Handle missing API key graceful notice
+      // Handle missing API key honestly (never hide behind silent fallback)
       if (llmRes.success === false && llmRes.error === 'MISSING_API_KEY') {
         removeThinkingBubble();
         setExecutionActive(false);
-        renderApiKeyMissingCard(llmRes.provider, llmRes.hint);
-        dispatchLocalCoordinatorFallback(text);
+        const providerLabel = llmRes.provider || provName;
+        renderAssistantMessage(`${providerLabel} request failed: No API key configured. Open Settings to add your key.`);
         return;
       }
 
-      // Handle other LLM errors (e.g. 401 invalid key, rate limit)
+      // Handle other LLM errors (401, 404, 429, network, invalid model) honestly in chat
       if (llmRes.success === false) {
         removeThinkingBubble();
         setExecutionActive(false);
-        if (llmRes.error && (llmRes.error.includes('401') || llmRes.error.toLowerCase().includes('api key') || llmRes.error.toLowerCase().includes('unauthorized'))) {
-          renderApiKeyMissingCard(llmRes.provider, `Provider key invalid or unauthorized: ${llmRes.error}. Update credentials in Settings.`);
-        }
-        logTerminal('stderr', `[LLM Gateway Notice] ${llmRes.error}. Executing via Local Coordinator.`);
-        dispatchLocalCoordinatorFallback(text);
+        const providerLabel = llmRes.provider || provName;
+        const reason = llmRes.error || 'Unknown error';
+        renderAssistantMessage(`${providerLabel} request failed: ${reason}`);
+        logTerminal('stderr', `[LLM Gateway Error] ${providerLabel}: ${reason}`);
         return;
       }
 
@@ -2274,7 +2283,7 @@
       removeThinkingBubble();
       setExecutionActive(false);
       logTerminal('stderr', `[Pipeline Error] ${err.message}`);
-      dispatchLocalCoordinatorFallback(text);
+      renderAssistantMessage(`${provName} request failed: ${err.message}`);
     }
   }
 
@@ -3462,4 +3471,46 @@ document.addEventListener('DOMContentLoaded', () => {
   const settingsBtn = document.getElementById('btn-import-claude-mcp');
   if (headerBtn) headerBtn.addEventListener('click', () => importClaudeMcpConfig());
   if (settingsBtn) settingsBtn.addEventListener('click', () => importClaudeMcpConfig());
+});
+
+/* ============================================================================
+ * Calm UI Quick Actions (Folder Picker, Empty State Links, Quiet Footer)
+ * ============================================================================ */
+document.addEventListener('DOMContentLoaded', () => {
+  const crumb = document.getElementById('workspace-crumb');
+  if (crumb) {
+    crumb.style.cursor = 'pointer';
+    crumb.title = 'Click to open workspace folder';
+    crumb.addEventListener('click', async () => {
+      if (window.mycelium && typeof window.mycelium.selectWorkspaceDirectory === 'function') {
+        await window.mycelium.selectWorkspaceDirectory();
+      }
+    });
+  }
+
+  const openFolderStarter = document.getElementById('starter-open-folder');
+  if (openFolderStarter) {
+    openFolderStarter.addEventListener('click', async () => {
+      if (window.mycelium && typeof window.mycelium.selectWorkspaceDirectory === 'function') {
+        await window.mycelium.selectWorkspaceDirectory();
+      }
+    });
+  }
+
+  const importMcpStarter = document.getElementById('starter-import-mcp');
+  if (importMcpStarter) {
+    importMcpStarter.addEventListener('click', () => {
+      if (typeof importClaudeMcpConfig === 'function') {
+        importClaudeMcpConfig();
+      }
+    });
+  }
+
+  const sidebarFooter = document.getElementById('vector-mesh-status');
+  if (sidebarFooter) {
+    sidebarFooter.addEventListener('click', () => {
+      const btn = document.getElementById('settings-btn');
+      if (btn) btn.click();
+    });
+  }
 });

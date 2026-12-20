@@ -7,11 +7,12 @@
  */
 
 const { app, BrowserWindow, ipcMain, Menu, shell, dialog, Tray, nativeImage } = require('electron');
+const { resolveDefaultWorkspacePath } = require('./workspace_resolver');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const net = require('net');
-const { spawn, spawnSync } = require('child_process');
+const { spawn, spawnSync, execFile } = require('child_process');
 const readline = require('readline');
 
 // Global Exception Shield - Guarantee that no unhandled error can ever crash or pop up dialogs
@@ -898,13 +899,20 @@ If no tool is required (direct questions, explanations, coding advice), respond 
           })
         });
 
-        const data = await res.json();
+        const rawBody = await res.text();
+        let data = {};
+        try {
+          data = rawBody ? JSON.parse(rawBody) : {};
+        } catch (_parseErr) {
+          data = {};
+        }
         if (!res.ok) {
-          return { success: false, error: data.error?.message || `Groq HTTP ${res.status}`, provider: 'Groq' };
+          const detail = data.error?.message || rawBody.slice(0, 200) || res.statusText || 'Request failed';
+          return { success: false, error: `HTTP ${res.status}: ${detail}`, provider: 'Groq' };
         }
 
         const text = data.choices?.[0]?.message?.content || '';
-        return parseLLMOutput(text, provider, cfg.groqModel);
+        return parseLLMOutput(text, provider, cfg.groqModel || 'llama-3.3-70b-versatile');
       } catch (err) {
         if (err.name === 'AbortError' || signal.aborted) {
           return { success: false, aborted: true, error: 'Execution halted by operator.' };
@@ -1515,10 +1523,20 @@ ipcMain.handle('shell:open-external', async (_event, url) => {
 
 function getEffectiveWorkspacePath() {
   const config = getStoredConfig();
-  if (config.workspacePath && fs.existsSync(config.workspacePath)) {
-    return config.workspacePath;
+  let documentsDir = '';
+  try {
+    documentsDir = app && typeof app.getPath === 'function' ? app.getPath('documents') : '';
+  } catch (_e) {
+    documentsDir = '';
   }
-  return path.resolve(__dirname, '..');
+  return resolveDefaultWorkspacePath({
+    appIsPackaged: Boolean(app && app.isPackaged),
+    documentsDir,
+    configWorkspacePath: config.workspacePath || '',
+    devRootDir: path.resolve(__dirname, '..'),
+    existsSync: fs.existsSync,
+    mkdirSync: fs.mkdirSync
+  });
 }
 
 function handleNativeWorkspaceTree() {
@@ -1707,8 +1725,7 @@ ipcMain.on('read-file', async (_event, { filePath }) => {
     sendToDaemon({ action: 'READ_FILE', filePath });
   } else {
     try {
-      const config = getStoredConfig();
-      const baseDir = config.workspacePath && fs.existsSync(config.workspacePath) ? config.workspacePath : path.resolve(__dirname, '..');
+      const baseDir = getEffectiveWorkspacePath();
       const target = path.isAbsolute(filePath) ? filePath : path.join(baseDir, filePath);
       const content = await fs.promises.readFile(target, 'utf-8');
       mainWindow?.webContents.send('file-content', {
@@ -1733,8 +1750,7 @@ ipcMain.on('write-file', async (_event, { filePath, content }) => {
     sendToDaemon({ action: 'WRITE_FILE', filePath, content });
   } else {
     try {
-      const config = getStoredConfig();
-      const baseDir = config.workspacePath && fs.existsSync(config.workspacePath) ? config.workspacePath : path.resolve(__dirname, '..');
+      const baseDir = getEffectiveWorkspacePath();
       const target = path.isAbsolute(filePath) ? filePath : path.join(baseDir, filePath);
       await fs.promises.mkdir(path.dirname(target), { recursive: true });
       await fs.promises.writeFile(target, content, 'utf-8');
