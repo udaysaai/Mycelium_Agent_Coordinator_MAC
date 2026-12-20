@@ -46,9 +46,10 @@ def test_mid_task_429_relay_preserves_step1_and_resumes_step2(tmp_path):
         return VerificationReceipt(
             requestId=f"req-{step_index}-{provider}",
             contractId=active_contract.contractId,
+            toolName=step_name,
             verified=True,
             predicateType="step_execution",
-            details={"step_index": step_index, "step_name": step_name, "provider": provider},
+            stateDiff={"step_index": step_index, "step_name": step_name, "provider": provider},
         )
 
     controller = ProviderRelayController(
@@ -72,11 +73,14 @@ def test_mid_task_429_relay_preserves_step1_and_resumes_step2(tmp_path):
     ]
 
     # Step receipts persisted in state_store.py
-    stored_receipts = store.get_receipts(contract_id=contract.contractId)
+    stored_receipts = sorted(
+        store.get_receipts(contract_id=contract.contractId),
+        key=lambda r: r.stateDiff["step_index"],
+    )
     assert len(stored_receipts) == 2
-    assert stored_receipts[0].details["step_name"] == "step_1_prepare"
-    assert stored_receipts[1].details["step_name"] == "step_2_synthesize"
-    assert stored_receipts[1].details["provider"] == "gemini"
+    assert stored_receipts[0].stateDiff["step_name"] == "step_1_prepare"
+    assert stored_receipts[1].stateDiff["step_name"] == "step_2_synthesize"
+    assert stored_receipts[1].stateDiff["provider"] == "gemini"
 
     # Relay audit log event recorded accurately
     assert len(result.relay_events) == 1
@@ -108,9 +112,10 @@ def test_all_providers_exhausted_halts_cleanly_with_partial_checkpoint(tmp_path)
         return VerificationReceipt(
             requestId=f"req-{step_index}-{provider}",
             contractId=active_contract.contractId,
+            toolName=step_name,
             verified=True,
             predicateType="step_execution",
-            details={"step_index": step_index, "step_name": step_name, "provider": provider},
+            stateDiff={"step_index": step_index, "step_name": step_name, "provider": provider},
         )
 
     controller = ProviderRelayController(
@@ -133,7 +138,7 @@ def test_all_providers_exhausted_halts_cleanly_with_partial_checkpoint(tmp_path)
     # Step 1 receipt remains preserved in state_store
     stored_receipts = store.get_receipts(contract_id=contract.contractId)
     assert len(stored_receipts) == 1
-    assert stored_receipts[0].details["step_name"] == "step_1_ok"
+    assert stored_receipts[0].stateDiff["step_name"] == "step_1_ok"
 
 
 def test_desktop_main_wires_fallback_chain_and_dev_simulate_429_toggle():

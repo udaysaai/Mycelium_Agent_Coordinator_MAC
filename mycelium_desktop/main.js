@@ -201,6 +201,8 @@ function getStoredConfig() {
     enterpriseKey: '',
     autoSpawnRegistry: true,
     enableMyceliumDiscovery: false,
+    providerFallbackChain: ['groq', 'gemini', 'openai', 'ollama'],
+    simulate429Step2: false,
     groqApiKey: envGroq,
     geminiApiKey: envGemini,
     openaiApiKey: envOpenAI,
