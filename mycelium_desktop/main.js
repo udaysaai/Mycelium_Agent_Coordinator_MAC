@@ -644,7 +644,15 @@ async function testProviderConnection({ provider, key, apiKey, endpoint, model, 
         clearTimeout(timeout);
         const latencyMs = Date.now() - start;
         if (res.status === 200) {
-          return { success: true, valid: true, message: 'Connected to Groq (LPU Active)', latencyMs };
+          const data = await res.json().catch(() => ({}));
+          const models = Array.isArray(data.data) ? data.data.map((m) => m.id).filter(Boolean).sort() : [];
+          return {
+            success: true,
+            valid: true,
+            message: models.length ? `Connected to Groq (${models.length} live models)` : 'Connected to Groq (LPU Active)',
+            models,
+            latencyMs
+          };
         }
         if (res.status === 401 || res.status === 403) {
           return { success: false, valid: false, message: 'Invalid Groq API Key (401 Unauthorized)', latencyMs };
@@ -671,7 +679,21 @@ async function testProviderConnection({ provider, key, apiKey, endpoint, model, 
         clearTimeout(timeout);
         const latencyMs = Date.now() - start;
         if (res.status === 200) {
-          return { success: true, valid: true, message: 'Google AI Studio Verified (Gemini 1.5/2.0 Active)', latencyMs };
+          const data = await res.json().catch(() => ({}));
+          const models = Array.isArray(data.models)
+            ? data.models
+                .filter((m) => !Array.isArray(m.supportedGenerationMethods) || m.supportedGenerationMethods.includes('generateContent'))
+                .map((m) => String(m.name || '').replace(/^models\//, ''))
+                .filter(Boolean)
+                .sort()
+            : [];
+          return {
+            success: true,
+            valid: true,
+            message: models.length ? `Google AI Studio Verified (${models.length} live models)` : 'Google AI Studio Verified',
+            models,
+            latencyMs
+          };
         }
         if (res.status === 400 || res.status === 403) {
           return { success: false, valid: false, message: 'Invalid Gemini API Key or API not enabled', latencyMs };
@@ -699,7 +721,15 @@ async function testProviderConnection({ provider, key, apiKey, endpoint, model, 
         clearTimeout(timeout);
         const latencyMs = Date.now() - start;
         if (res.status === 200) {
-          return { success: true, valid: true, message: 'Connected to OpenAI (GPT-4o/o1 Active)', latencyMs };
+          const data = await res.json().catch(() => ({}));
+          const models = Array.isArray(data.data) ? data.data.map((m) => m.id).filter(Boolean).sort() : [];
+          return {
+            success: true,
+            valid: true,
+            message: models.length ? `Connected to OpenAI (${models.length} live models)` : 'Connected to OpenAI',
+            models,
+            latencyMs
+          };
         }
         if (res.status === 401 || res.status === 403) {
           return { success: false, valid: false, message: 'Invalid OpenAI API Key (401 Unauthorized)', latencyMs };
@@ -730,7 +760,15 @@ async function testProviderConnection({ provider, key, apiKey, endpoint, model, 
         clearTimeout(timeout);
         const latencyMs = Date.now() - start;
         if (res.status === 200) {
-          return { success: true, valid: true, message: 'Connected to Anthropic (Claude 3.5 Active)', latencyMs };
+          const data = await res.json().catch(() => ({}));
+          const models = Array.isArray(data.data) ? data.data.map((m) => m.id).filter(Boolean).sort() : [];
+          return {
+            success: true,
+            valid: true,
+            message: models.length ? `Connected to Anthropic (${models.length} live models)` : 'Connected to Anthropic',
+            models,
+            latencyMs
+          };
         }
         if (res.status === 401 || res.status === 403) {
           return { success: false, valid: false, message: 'Invalid Anthropic Key (401 Unauthorized)', latencyMs };
@@ -758,11 +796,13 @@ async function testProviderConnection({ provider, key, apiKey, endpoint, model, 
         const latencyMs = Date.now() - start;
         if (res.status === 200) {
           const data = await res.json().catch(() => ({}));
-          const count = data.models ? data.models.length : 0;
+          const models = Array.isArray(data.models) ? data.models.map((m) => m.name || m.model).filter(Boolean).sort() : [];
+          const count = models.length;
           return {
             success: true,
             valid: true,
-            message: `Ollama Daemon Connected Locally (${count} models available)`,
+            message: `Ollama Daemon Connected Locally (${count} live models)`,
+            models,
             count,
             latencyMs
           };
@@ -823,7 +863,15 @@ async function testProviderConnection({ provider, key, apiKey, endpoint, model, 
         clearTimeout(timeout);
         const latencyMs = Date.now() - start;
         if (res.status === 200) {
-          return { success: true, valid: true, message: 'Custom OpenAI-Compatible Endpoint Verified', latencyMs };
+          const data = await res.json().catch(() => ({}));
+          const models = Array.isArray(data.data) ? data.data.map((m) => m.id).filter(Boolean).sort() : [];
+          return {
+            success: true,
+            valid: true,
+            message: models.length ? `Custom Endpoint Verified (${models.length} live models)` : 'Custom OpenAI-Compatible Endpoint Verified',
+            models,
+            latencyMs
+          };
         }
         if (res.status === 401 || res.status === 403) {
           return { success: false, valid: false, message: `Custom endpoint rejected key (HTTP ${res.status})`, latencyMs };

@@ -703,6 +703,41 @@
       const isSuccess = Boolean(res.success || res.valid);
       const msg = res.message || (isSuccess ? 'Connected successfully' : 'Verification failed');
 
+      // Populate live model dropdown from provider API response (replaces static list)
+      if (isSuccess && Array.isArray(res.models) && res.models.length > 0) {
+        const selectIdMap = {
+          groq: 'setting-groq-model',
+          gemini: 'setting-gemini-model',
+          openai: 'setting-openai-model',
+          claude: 'setting-anthropic-model'
+        };
+        const selectEl = selectIdMap[normProv] ? document.getElementById(selectIdMap[normProv]) : null;
+        if (selectEl) {
+          const previousVal = selectEl.value || model || '';
+          selectEl.innerHTML = '';
+          res.models.forEach((modelId) => {
+            const opt = document.createElement('option');
+            opt.value = modelId;
+            opt.textContent = modelId;
+            selectEl.appendChild(opt);
+          });
+          if (previousVal && res.models.includes(previousVal)) {
+            selectEl.value = previousVal;
+          } else {
+            selectEl.value = res.models[0];
+          }
+          const cfgKeyMap = {
+            groq: 'groqModel',
+            gemini: 'geminiModel',
+            openai: 'openaiModel',
+            claude: 'anthropicModel'
+          };
+          if (cfgKeyMap[normProv]) {
+            state.config[cfgKeyMap[normProv]] = selectEl.value;
+          }
+        }
+      }
+
       // Update in-memory state
       if (!state.config.verificationStatus) state.config.verificationStatus = {};
       state.config.verificationStatus[normProv] = {
