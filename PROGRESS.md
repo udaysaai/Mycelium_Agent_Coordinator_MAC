@@ -59,14 +59,22 @@
 | **v0.8.0-S2-GREEN** | `13f7c6e` | Updated MyceliumDiscoveryAdapter for v0.5.0 convergence (hybrid=true, abstention fallback, T2/hash verification) and wired enableMyceliumDiscovery toggle (default OFF). | v0.8.0-RELEASE |
 | **v0.8.0-RELEASE** | `0fd159d` | Bumped mycelium_desktop/package.json to 0.8.0; verified 205/205 pytest, 20/20 mutations killed, 0 banned words, JS syntax checks clean. | v0.8.0-EVIDENCE |
 | **v0.8.0-EVIDENCE** | `9da1549` | Fresh clone check verified 205/205 tests passing with 0 skipped (evidence/fresh_clone_v08.txt SHA-256: E13309E67AD544964B2D7EF126DD8CA66D8673AD0BDA041A6F849B4F8A0C3659). | v0.8.0-CI-FIX |
-| **v0.8.0-CI-FIX** | `pending` | Added explicit encoding="utf-8" and temp JS runner files to Node subprocess checks for Windows cp1252 CI runners. | Complete |
+| **v0.8.0-CI-FIX** | `5f4c622` | Added explicit encoding="utf-8" and temp JS runner files to Node subprocess checks for Windows cp1252 CI runners. | v0.9.0-S1-RED |
+| **v0.9.0-S1-RED** | `064303f` | Added tests/test_ask_first_ui_contract.py testing structured clarification options, pre-flight plan contract, and Node renderer helper [RED]. | v0.9.0-S1-GREEN |
+| **v0.9.0-S1-GREEN** | `1e68b25` | Implemented Ask-First clarification questions, resolve_clarifications, ask_first_ui.js, and pre-flight/receipt UI cards [GREEN]. | v0.9.0-S2-RED |
+| **v0.9.0-S2-RED** | `7285661` | Added tests/test_claude_mcp_import.py testing untrusted T2 registration, env redaction, hash pinning, and config validation [RED]. | v0.9.0-S2-GREEN |
+| **v0.9.0-S2-GREEN** | `59b39a5` | Implemented mac/mcp_importer.py and wired Import MCP Config button + mcp:import-claude-config IPC handler [GREEN]. | v0.9.0-S3-RED |
+| **v0.9.0-S3-RED** | `2b5d0d4` | Added tests/test_provider_auto_relay.py testing mid-task HTTP 429 relay, receipt preservation, and exhaustion checkpointing [RED]. | v0.9.0-S3-GREEN |
+| **v0.9.0-S3-GREEN** | `3655350` | Implemented mac/provider_relay.py and wired providerFallbackChain + dev-only simulate429Step2 toggle [GREEN]. | v0.9.0-RELEASE |
+| **v0.9.0-RELEASE** | `e545a9f` | Bumped mycelium_desktop/package.json to 0.9.0 and added tests/test_run_receipt_card.py. | v0.9.0-EVIDENCE |
+| **v0.9.0-EVIDENCE** | `local-tag-v0.9.0` | Verified 220/220 pytest (0 skipped), 20/20 mutations killed by assertion, 0 banned words, 0 private-data matches; fresh clone evidence saved to evidence/fresh_clone_v09.txt (SHA-256: F39E6DAD4F941CD0DAE4875D90BDB1EB54A6B63739F51F6DFFF4BF01B3652201). | Complete |
 
 ---
 
 ## Active Status Summary
-- **Total Passing Tests**: 205 passed across 20 test files (0 failed, 0 skipped)
+- **Total Passing Tests**: 220 passed across 24 test files (0 failed, 0 skipped)
 - **Two-Pass Mutation Score**: 20/20 killed by assertion (Pass 1: 3/3, Pass 2: 20/20)
-- **Fresh Clone Evidence**: `evidence/fresh_clone_v08.txt` (SHA-256: `E13309E67AD544964B2D7EF126DD8CA66D8673AD0BDA041A6F849B4F8A0C3659`)
+- **Fresh Clone Evidence**: `evidence/fresh_clone_v09.txt` (SHA-256: `F39E6DAD4F941CD0DAE4875D90BDB1EB54A6B63739F51F6DFFF4BF01B3652201`)
 - **Banned Words Status**: Zero violations across .py, .md, .html, .js, and .css files
-- **Remote Push Policy**: Local commits and tags only (awaiting manual owner push)
+- **Remote Push Policy**: Local commits and tag `v0.9.0` only (awaiting manual owner push)
 
