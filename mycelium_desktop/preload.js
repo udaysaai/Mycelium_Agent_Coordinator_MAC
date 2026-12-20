@@ -38,6 +38,11 @@ contextBridge.exposeInMainWorld('mycelium', {
 
   // Multi-Provider LLM Gateway & Validation
   executePrompt: (prompt, context) => ipcRenderer.invoke('llm:prompt', { prompt, context }),
+  historyList: (mode) => ipcRenderer.invoke('history:list', mode),
+  historyGet: (id) => ipcRenderer.invoke('history:get', id),
+  historySave: (session) => ipcRenderer.invoke('history:save', session),
+  historyRename: (id, title) => ipcRenderer.invoke('history:rename', { id, title }),
+  historyDelete: (id) => ipcRenderer.invoke('history:delete', id),
   testProviderConnection: (params) => ipcRenderer.invoke('provider:test-connection', params),
   validateProviderKey: (params) => ipcRenderer.invoke('provider:test-connection', params),
   openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),

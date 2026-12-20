@@ -203,13 +203,31 @@
     settingClearCacheBtn: document.getElementById('setting-clear-cache-btn')
   };
 
-  // Provider Friendly Labels
+  function getActiveModelDisplay() {
+    if (window.ModelDisplay && typeof window.ModelDisplay.getActiveModelDisplay === 'function') {
+      return window.ModelDisplay.getActiveModelDisplay(state.config);
+    }
+    const prov = String(state.config.provider || 'unknown').toLowerCase();
+    const keyMap = {
+      groq: 'groqModel',
+      gemini: 'geminiModel',
+      openai: 'openaiModel',
+      claude: 'anthropicModel',
+      anthropic: 'anthropicModel',
+      ollama: 'ollamaModel',
+      custom: 'customModel'
+    };
+    const model = (keyMap[prov] && state.config[keyMap[prov]]) ? String(state.config[keyMap[prov]]).trim() : '';
+    return { provider: prov, providerLabel: prov.toUpperCase(), model, display: model ? `${prov.toUpperCase()} · ${model}` : prov.toUpperCase() };
+  }
+
+  // Provider Friendly Labels (fallback only when no model selected)
   const PROVIDER_NAMES = {
-    groq: 'Groq Llama 3.3 70B',
-    gemini: 'Google Gemini Flash',
-    openai: 'OpenAI GPT-4o Mini',
-    claude: 'Anthropic Claude 3.5 Sonnet',
-    ollama: 'Ollama Local (Offline)',
+    groq: 'Groq',
+    gemini: 'Google Gemini',
+    openai: 'OpenAI',
+    claude: 'Anthropic Claude',
+    ollama: 'Ollama (Local)',
     custom: 'Custom OpenAI-Compatible'
   };
 
@@ -299,7 +317,7 @@
     }, 400);
 
     // Clean operational startup notice
-    logTerminal('info', `[Engine Supervisor] Sandboxed execution engine operational. Active Brain: ${PROVIDER_NAMES[state.config.provider] || 'Groq Llama 3.3 70B'}.`);
+    logTerminal('info', `[Engine Supervisor] Active model: ${getActiveModelDisplay().display}.`);
 
     // 5. Periodic mesh ping (every 30s)
     setInterval(() => {
@@ -862,8 +880,9 @@
   }
 
   function updateActiveEngineUI() {
-    const activeProv = (state.config.provider || 'groq').toLowerCase();
-    const displayName = PROVIDER_NAMES[activeProv] || activeProv.toUpperCase();
+    const activeInfo = getActiveModelDisplay();
+    const activeProv = activeInfo.provider;
+    const displayName = activeInfo.display;
 
     // 1. Tag Active Provider in Dropdown Options
     if (el.hubProviderSelect) {
@@ -902,12 +921,13 @@
 
     // 4. Modal Footer chip
     if (el.footerActiveEngineChip) {
-      el.footerActiveEngineChip.textContent = `Active Brain: ${displayName}`;
+      el.footerActiveEngineChip.textContent = `Active: ${displayName}`;
     }
 
     // 5. Input Dock & Sidebar Badges
     if (el.activeModelLabel) el.activeModelLabel.textContent = displayName;
-    if (el.footerProviderText) el.footerProviderText.textContent = `${displayName} Gateway`;
+    if (el.footerStatusText) el.footerStatusText.textContent = displayName;
+    if (el.footerProviderText) el.footerProviderText.textContent = displayName;
 
     // 6. Real-time Verified Status Indicator Dot
     const normActive = activeProv === 'anthropic' ? 'claude' : activeProv;
@@ -1113,7 +1133,7 @@
         }
 
         // Sidebar Footer Status (quiet)
-        if (el.footerStatusText) el.footerStatusText.textContent = el.activeModelLabel ? el.activeModelLabel.textContent : 'Llama 3.3 70B';
+        if (el.footerStatusText) el.footerStatusText.textContent = getActiveModelDisplay().display;
         if (el.footerLatencyPill) el.footerLatencyPill.textContent = '';
         if (el.footerPulseCore) el.footerPulseCore.style.background = '#3fb950';
         if (el.footerPulseRing) el.footerPulseRing.style.borderColor = 'transparent';
@@ -1141,7 +1161,7 @@
         }
 
         // Sidebar Footer Status: quiet model name
-        if (el.footerStatusText) el.footerStatusText.textContent = el.activeModelLabel ? el.activeModelLabel.textContent : 'Llama 3.3 70B';
+        if (el.footerStatusText) el.footerStatusText.textContent = getActiveModelDisplay().display;
         if (el.footerLatencyPill) el.footerLatencyPill.textContent = '';
         if (el.footerPulseCore) el.footerPulseCore.style.background = '#3fb950';
         if (el.footerPulseRing) el.footerPulseRing.style.borderColor = 'transparent';
@@ -2313,10 +2333,11 @@
     logTerminal('cmd', `$ [User Prompt]: ${text}`);
 
     try {
-      // Step A: Call selected LLM Provider with Sliding 4-Turn History Buffer
+      // Step A: Call selected LLM Provider with Sliding 4-Turn History Buffer & Active Mode
       const llmRes = await window.mycelium.executePrompt(text, {
         workspace: state.workspacePath,
         privilegeTier: state.privilegeTier,
+        mode: state.mode || 'chat',
         history: state.conversationHistory.slice(-4)
       });
 
@@ -2662,7 +2683,8 @@
 
   function scrollToBottom() {
     if (state.config.autoScrollStream === false) return;
-    el.streamFeed.scrollTop = el.streamFeed.scrollHeight;
+    const scroller = document.getElementById('stream-scroll-area') || el.streamFeed;
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
   }
 
   // -------------------------------------------------------------------------
@@ -2900,25 +2922,10 @@
   // -------------------------------------------------------------------------
   function formatMarkdown(text) {
     if (!text) return '';
-    let html = escapeHtml(text);
-
-    // Code blocks
-    html = html.replace(/```([a-zA-Z0-9_\-\.]*)\n([\s\S]*?)```/g, (_match, _lang, code) => {
-      return `<pre class="md-code-block"><code>${code}</code></pre>`;
-    });
-
-    // Inline code
-    html = html.replace(/`([^`]+)`/g, '<code class="md-inline-code">$1</code>');
-
-    // Bold & italic
-    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-
-    // Newlines
-    html = html.replace(/\n\n/g, '<br><br>');
-    html = html.replace(/\n/g, '<br>');
-
-    return html;
+    if (window.MarkdownRenderer && typeof window.MarkdownRenderer.renderMarkdown === 'function') {
+      return window.MarkdownRenderer.renderMarkdown(text);
+    }
+    return `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`;
   }
 
   function escapeHtml(str) {
@@ -3693,3 +3700,178 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 });
+
+/* ============================================================================
+ * Chat vs Agent Split, Local History, Code Copy Delegation & Auto-Save
+ * ============================================================================ */
+(function initChatAgentWorkspace() {
+  let currentMode = 'chat';
+  let currentSessionId = null;
+
+  function applyModeUI(mode) {
+    currentMode = mode === 'agent' ? 'agent' : 'chat';
+    document.body.dataset.mode = currentMode;
+
+    const chatBtn = document.getElementById('mode-btn-chat');
+    const agentBtn = document.getElementById('mode-btn-agent');
+    if (chatBtn) {
+      chatBtn.classList.toggle('active', currentMode === 'chat');
+      chatBtn.setAttribute('aria-selected', String(currentMode === 'chat'));
+    }
+    if (agentBtn) {
+      agentBtn.classList.toggle('active', currentMode === 'agent');
+      agentBtn.setAttribute('aria-selected', String(currentMode === 'agent'));
+    }
+
+    const chatPane = document.getElementById('chat-history-pane');
+    const agentPane = document.getElementById('agent-workspace-pane');
+    if (chatPane) chatPane.style.display = currentMode === 'chat' ? 'flex' : 'none';
+    if (agentPane) agentPane.style.display = currentMode === 'agent' ? 'flex' : 'none';
+
+    document.querySelectorAll('.agent-only').forEach((node) => {
+      node.style.display = currentMode === 'agent' ? '' : 'none';
+    });
+
+    refreshHistoryList();
+  }
+
+  function groupLabel(ts) {
+    const d = new Date(ts || Date.now());
+    const now = new Date();
+    const diffDays = Math.floor((now.setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
+    if (diffDays === 0) return 'Today';
+    if (diffDays === 1) return 'Yesterday';
+    return d.toLocaleDateString();
+  }
+
+  async function refreshHistoryList() {
+    const listEl = document.getElementById('chat-history-list');
+    if (!listEl || !window.mycelium || typeof window.mycelium.historyList !== 'function') return;
+    try {
+      const items = await window.mycelium.historyList(currentMode);
+      listEl.innerHTML = '';
+      if (!items || items.length === 0) {
+        listEl.innerHTML = '<div class="history-empty">No saved chats yet</div>';
+        return;
+      }
+
+      let lastGroup = '';
+      items.forEach((item) => {
+        const g = groupLabel(item.updatedAt);
+        if (g !== lastGroup) {
+          lastGroup = g;
+          const gh = document.createElement('div');
+          gh.className = 'history-group-label';
+          gh.textContent = g;
+          listEl.appendChild(gh);
+        }
+
+        const row = document.createElement('div');
+        row.className = 'history-item' + (item.id === currentSessionId ? ' active' : '');
+
+        const titleBtn = document.createElement('button');
+        titleBtn.type = 'button';
+        titleBtn.className = 'history-item-title';
+        titleBtn.textContent = item.title || 'Untitled';
+        titleBtn.title = item.title || 'Untitled';
+        titleBtn.addEventListener('click', () => loadSession(item.id));
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'history-item-del';
+        delBtn.textContent = '×';
+        delBtn.title = 'Delete conversation';
+        delBtn.addEventListener('click', async (ev) => {
+          ev.stopPropagation();
+          await window.mycelium.historyDelete(item.id);
+          if (currentSessionId === item.id) currentSessionId = null;
+          refreshHistoryList();
+        });
+
+        row.appendChild(titleBtn);
+        row.appendChild(delBtn);
+        listEl.appendChild(row);
+      });
+    } catch (_e) {}
+  }
+
+  async function loadSession(id) {
+    if (!window.mycelium || typeof window.mycelium.historyGet !== 'function') return;
+    const session = await window.mycelium.historyGet(id);
+    if (!session) return;
+    currentSessionId = session.id;
+    const feed = document.getElementById('stream-feed');
+    if (!feed) return;
+    feed.innerHTML = '';
+    (session.messages || []).forEach((m) => {
+      const div = document.createElement('div');
+      if (m.role === 'user') {
+        div.className = 'stream-msg-user';
+        div.textContent = m.content || '';
+      } else {
+        div.className = 'stream-msg-assistant';
+        div.innerHTML = (window.MarkdownRenderer && window.MarkdownRenderer.renderMarkdown)
+          ? window.MarkdownRenderer.renderMarkdown(m.content || '')
+          : String(m.content || '');
+      }
+      feed.appendChild(div);
+    });
+    refreshHistoryList();
+  }
+
+  function startNewChat() {
+    currentSessionId = null;
+    const feed = document.getElementById('stream-feed');
+    if (feed) {
+      feed.innerHTML = `
+        <div class="empty-state calm-empty-state" id="empty-state">
+          <h2 class="calm-empty-title">How can I help?</h2>
+          <div class="calm-starter-links">
+            <button type="button" class="calm-starter-link" id="starter-open-folder">Open a folder</button>
+            <span class="calm-starter-sep">&middot;</span>
+            <button type="button" class="calm-starter-link" id="starter-import-mcp">Import Claude MCP config</button>
+          </div>
+        </div>
+      `;
+    }
+    refreshHistoryList();
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const chatBtn = document.getElementById('mode-btn-chat');
+    const agentBtn = document.getElementById('mode-btn-agent');
+    const newChatBtn = document.getElementById('new-chat-btn');
+    const openFolderBtn = document.getElementById('sidebar-open-folder-btn');
+    const feed = document.getElementById('stream-feed');
+
+    if (chatBtn) chatBtn.addEventListener('click', () => applyModeUI('chat'));
+    if (agentBtn) agentBtn.addEventListener('click', () => applyModeUI('agent'));
+    if (newChatBtn) newChatBtn.addEventListener('click', startNewChat);
+    if (openFolderBtn) {
+      openFolderBtn.addEventListener('click', async () => {
+        if (window.mycelium && typeof window.mycelium.selectWorkspaceDirectory === 'function') {
+          await window.mycelium.selectWorkspaceDirectory();
+        }
+      });
+    }
+
+    // Delegated Copy button handler for fenced Markdown code blocks
+    if (feed) {
+      feed.addEventListener('click', async (ev) => {
+        const btn = ev.target && ev.target.closest ? ev.target.closest('.md-copy-btn') : null;
+        if (!btn) return;
+        const wrap = btn.closest('.md-code-block');
+        const codeEl = wrap ? wrap.querySelector('pre code') : null;
+        if (!codeEl) return;
+        try {
+          await navigator.clipboard.writeText(codeEl.textContent || '');
+          const prev = btn.textContent;
+          btn.textContent = 'Copied';
+          setTimeout(() => { btn.textContent = prev; }, 1400);
+        } catch (_e) {}
+      });
+    }
+
+    applyModeUI('chat');
+  });
+})();

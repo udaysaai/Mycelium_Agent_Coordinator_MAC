@@ -8,6 +8,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" type="image/png" href="../assets/icon.png">
+  <link rel="stylesheet" href="../node_modules/katex/dist/katex.min.css">
+  <link rel="stylesheet" href="../node_modules/highlight.js/styles/github-dark.min.css">
   <link rel="stylesheet" href="style.css">
   <script>
     (function() {
@@ -26,12 +28,16 @@
         <div class="titlebar-brand">
           <img src="../assets/icon.png" alt="MAC" class="brand-logo-img calm-logo">
           <span class="brand-title">MAC</span>
-          <button type="button" class="workspace-crumb calm-folder-pill" id="workspace-crumb" title="Click to choose workspace folder">MAC-Workspace</button>
+          <div class="mode-switcher" id="mode-switcher" role="tablist" aria-label="Workspace mode">
+            <button type="button" class="mode-pill active" data-mode="chat" id="mode-btn-chat" role="tab" aria-selected="true">Chat</button>
+            <button type="button" class="mode-pill" data-mode="agent" id="mode-btn-agent" role="tab" aria-selected="false">Agent</button>
+          </div>
+          <button type="button" class="workspace-crumb calm-folder-pill agent-only" id="workspace-crumb" title="Click to choose workspace folder" style="display:none;">MAC-Workspace</button>
         </div>
       </div>
 
       <div class="titlebar-actions">
-        <button id="import-mcp-header-btn" class="titlebar-btn" title="Import MCP servers from Claude Desktop config">
+        <button id="import-mcp-header-btn" class="titlebar-btn agent-only" title="Import MCP servers from Claude Desktop config" style="display:none;">
           <span>Import MCP</span>
         </button>
 
@@ -49,25 +55,40 @@
     <div class="workspace-layout">
       <!-- Left Sidebar (Workspace Explorer) -->
       <aside class="sidebar">
-        <!-- Workspace Explorer Section -->
-        <div class="sidebar-header">
-          <div class="sidebar-title-group">
-            <span class="sidebar-title">WORKSPACE</span>
-            <span class="sidebar-count" id="sidebar-file-count">0</span>
+        <!-- Chat Mode Sidebar: Local History -->
+        <div id="chat-history-pane" class="sidebar-pane">
+          <div class="sidebar-header">
+            <button type="button" id="new-chat-btn" class="new-chat-btn">+ New Chat</button>
           </div>
-          <button id="refresh-tree-btn" class="sidebar-icon-btn" title="Refresh files & sync mesh">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
-              <path d="M13.5 8A5.5 5.5 0 118 2.5a5.5 5.5 0 014.8 2.8"></path>
-              <path d="M13.5 2.5v3h-3"></path>
-            </svg>
-          </button>
+          <div id="chat-history-list" class="history-list">
+            <div class="history-empty">No saved chats yet</div>
+          </div>
         </div>
 
-        <!-- File Tree -->
-        <div id="file-tree" class="file-tree" data-testid="workspace-files-list">
-          <div class="tree-loading">
-            <span class="loading-spinner"></span>
-            <span>Syncing workspace...</span>
+        <!-- Agent Mode Sidebar: Workspace Explorer -->
+        <div id="agent-workspace-pane" class="sidebar-pane" style="display:none;">
+          <div class="sidebar-header">
+            <div class="sidebar-title-group">
+              <span class="sidebar-title">WORKSPACE</span>
+              <span class="sidebar-count" id="sidebar-file-count">0</span>
+            </div>
+            <div style="display:flex;gap:4px;align-items:center;">
+              <button type="button" id="sidebar-open-folder-btn" class="sidebar-open-folder-btn" title="Open Workspace Folder">Open Folder</button>
+              <button id="refresh-tree-btn" class="sidebar-icon-btn" title="Refresh files">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+                  <path d="M13.5 8A5.5 5.5 0 118 2.5a5.5 5.5 0 014.8 2.8"></path>
+                  <path d="M13.5 2.5v3h-3"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- File Tree -->
+          <div id="file-tree" class="file-tree" data-testid="workspace-files-list">
+            <div class="tree-loading">
+              <span class="loading-spinner"></span>
+              <span>Syncing workspace...</span>
+            </div>
           </div>
         </div>
 
@@ -76,7 +97,7 @@
           <div class="mesh-status-indicator" id="mesh-status-tooltip">
             <span class="calm-status-dot" id="footer-pulse-core"></span>
             <span class="status-pulse-ring" id="footer-pulse-ring" style="display:none;"></span>
-            <span class="calm-footer-model" id="footer-status-text">Llama 3.3 70B</span>
+            <span class="calm-footer-model" id="footer-status-text">Configure model</span>
             <span id="footer-provider-text" style="display:none;"></span>
             <span id="footer-latency-pill" style="display:none;"></span>
           </div>
@@ -85,8 +106,10 @@
 
       <!-- Center Conversation & Stream Pane -->
       <main class="center-pane">
-        <!-- Interactive Stream Feed -->
-        <div id="stream-feed" class="stream-feed">
+        <!-- Full-width scroll container with scrollbar at far right edge -->
+        <div class="stream-scroll-area" id="stream-scroll-area">
+          <!-- Interactive Stream Feed -->
+          <div id="stream-feed" class="stream-feed">
           <!-- In-Stream Registry Offline Banner -->
           <div id="registry-alert-banner" class="registry-alert-card hidden" style="display: none;">
             <div class="alert-icon">
@@ -112,6 +135,7 @@
               <button type="button" class="calm-starter-link" id="starter-import-mcp">Import Claude MCP config</button>
             </div>
           </div>
+        </div>
         </div>
 
         <!-- Floating Glassmorphic Input Dock -->
@@ -371,13 +395,15 @@
                     <option value="tab-appearance" data-category="appearance">Appearance (Themes, Accent, Fonts, Zoom)</option>
                     <option value="tab-general" data-category="general">General & System (Workspace, Tray, Behavior)</option>
                   </optgroup>
-                  <optgroup label="MODEL PROVIDERS">
+                  <optgroup label="FREE / LOCAL">
                     <option value="tab-groq" data-provider="groq">Groq</option>
-                    <option value="tab-anthropic" data-provider="claude">Anthropic (Claude)</option>
-                    <option value="tab-openai" data-provider="openai">OpenAI</option>
                     <option value="tab-gemini" data-provider="gemini">Google Gemini</option>
-                    <option value="tab-ollama" data-provider="ollama">Ollama (Local)</option>
-                    <option value="tab-custom" data-provider="custom">Custom Endpoint (OpenRouter / Local)</option>
+                    <option value="tab-ollama" data-provider="ollama">Ollama (Offline)</option>
+                  </optgroup>
+                  <optgroup label="PAID / API">
+                    <option value="tab-openai" data-provider="openai">OpenAI</option>
+                    <option value="tab-anthropic" data-provider="claude">Anthropic Claude</option>
+                    <option value="tab-custom" data-provider="custom">Custom / OpenRouter</option>
                   </optgroup>
                   <optgroup label="NETWORK INFRASTRUCTURE">
                     <option value="tab-mesh" data-provider="mesh">Mycelium Mesh (Vector Registry)</option>
@@ -1335,6 +1361,11 @@
       </div>
     </div>
 
+  <script src="../node_modules/marked/lib/marked.umd.js"></script>
+  <script src="../node_modules/dompurify/dist/purify.min.js"></script>
+  <script src="../node_modules/katex/dist/katex.min.js"></script>
+  <script src="../model_display.js"></script>
+  <script src="markdown_renderer.js"></script>
   <script src="ask_first_ui.js"></script>
   <script src="app.js"></script>
 </body>

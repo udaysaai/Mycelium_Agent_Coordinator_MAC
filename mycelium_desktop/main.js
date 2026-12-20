@@ -6,8 +6,43 @@
  * Config store (~/.mycelium/desktop_config.json)
  */
 
-const { app, BrowserWindow, ipcMain, Menu, shell, dialog, Tray, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, shell, dialog, Tray, nativeImage, safeStorage } = require('electron');
 const { resolveDefaultWorkspacePath } = require('./workspace_resolver');
+const { HistoryStore } = require('./history_store');
+
+const SECRET_CONFIG_KEYS = ['groqApiKey', 'geminiApiKey', 'openaiApiKey', 'anthropicApiKey', 'customApiKey', 'enterpriseKey'];
+
+function encryptSecretValue(val) {
+  const s = String(val || '');
+  if (!s || s.startsWith('enc:')) return s;
+  try {
+    if (safeStorage && typeof safeStorage.isEncryptionAvailable === 'function' && safeStorage.isEncryptionAvailable()) {
+      return 'enc:' + safeStorage.encryptString(s).toString('base64');
+    }
+  } catch (_e) {}
+  return s;
+}
+
+function decryptSecretValue(val) {
+  const s = String(val || '');
+  if (!s.startsWith('enc:')) return s;
+  try {
+    if (safeStorage && typeof safeStorage.isEncryptionAvailable === 'function' && safeStorage.isEncryptionAvailable()) {
+      return safeStorage.decryptString(Buffer.from(s.slice(4), 'base64'));
+    }
+  } catch (_e) {
+    return '';
+  }
+  return '';
+}
+
+function getHistoryStore() {
+  let userData = CONFIG_DIR;
+  try {
+    if (app && typeof app.getPath === 'function') userData = app.getPath('userData');
+  } catch (_e) {}
+  return new HistoryStore(userData);
+}
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -235,7 +270,11 @@ function getStoredConfig() {
     if (fs.existsSync(CONFIG_FILE)) {
       const raw = fs.readFileSync(CONFIG_FILE, 'utf-8');
       const saved = JSON.parse(raw);
-      return { ...defaults, ...saved };
+      const merged = { ...defaults, ...saved };
+      SECRET_CONFIG_KEYS.forEach((k) => {
+        if (merged[k]) merged[k] = decryptSecretValue(merged[k]);
+      });
+      return merged;
     }
   } catch (err) {
     console.warn('[Config] Error reading config file:', err.message);
@@ -249,7 +288,11 @@ function saveStoredConfig(newConfig) {
     fs.mkdirSync(CONFIG_DIR, { recursive: true });
     const current = getStoredConfig();
     const updated = { ...current, ...newConfig };
-    fs.writeFileSync(CONFIG_FILE, JSON.stringify(updated, null, 2), 'utf-8');
+    const persisted = { ...updated };
+    SECRET_CONFIG_KEYS.forEach((k) => {
+      if (persisted[k]) persisted[k] = encryptSecretValue(persisted[k]);
+    });
+    fs.writeFileSync(CONFIG_FILE, JSON.stringify(persisted, null, 2), 'utf-8');
     return { success: true, config: updated };
   } catch (err) {
     console.error('[Config] Error saving config file:', err);
@@ -969,7 +1012,10 @@ async function executeLLMPrompt(prompt, context = {}) {
   activeLLMAbortController = controller;
   const signal = controller.signal;
 
-  const systemInstruction = `You are the core intelligence for the US Neural Mycelium Agent Coordinator (MAC).
+  const mode = (context && context.mode === 'agent') ? 'agent' : 'chat';
+  const systemInstruction = mode === 'chat'
+    ? 'You are a helpful, clear, and concise assistant. Format answers in clean Markdown. Use LaTeX math (\\(...\\) for inline, \\[...\\] for display) when writing equations.'
+    : `You are the core intelligence for the US Neural Mycelium Agent Coordinator (MAC).
 Your workspace root contains project files and code.
 When user asks for actions (reading files, directory listing, bash/shell execution, diagnostics, weather, crypto), return a single strict JSON object:
 {
@@ -1601,6 +1647,23 @@ ipcMain.handle('mcp:import-claude-config', async (_event, payload) => {
 // Multi-provider LLM prompt executor
 ipcMain.handle('llm:prompt', async (_event, { prompt, context }) => {
   return executeLLMPrompt(prompt, context);
+});
+
+// Local Chat & Agent History IPC (stored in userData/history.json)
+ipcMain.handle('history:list', async (_event, mode) => {
+  return getHistoryStore().list(mode);
+});
+ipcMain.handle('history:get', async (_event, id) => {
+  return getHistoryStore().get(id);
+});
+ipcMain.handle('history:save', async (_event, session) => {
+  return getHistoryStore().saveSession(session);
+});
+ipcMain.handle('history:rename', async (_event, { id, title }) => {
+  return getHistoryStore().rename(id, title);
+});
+ipcMain.handle('history:delete', async (_event, id) => {
+  return getHistoryStore().delete(id);
 });
 
 // Process abort & emergency circuit break handler
