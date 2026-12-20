@@ -645,9 +645,17 @@ async function testProviderConnection({ provider, key, apiKey, endpoint, model, 
         const latencyMs = Date.now() - start;
         if (res.status === 200) {
           const data = await res.json().catch(() => ({}));
-          const skipGroq = /whisper|tts|playai|guard|safeguard|embed/i;
+          const skipGroq = /whisper|tts|orpheus|playai|guard|safeguard|embed/i;
+          const rankGroq = (id) => {
+            if (/llama-3\.3-70b/i.test(id)) return 0;
+            if (/gpt-oss-120b/i.test(id)) return 1;
+            if (/qwen3/i.test(id)) return 2;
+            if (/gpt-oss-20b/i.test(id)) return 3;
+            if (/llama/i.test(id)) return 4;
+            return 5;
+          };
           const models = Array.isArray(data.data)
-            ? data.data.map((m) => m.id).filter((id) => id && !skipGroq.test(id)).sort()
+            ? data.data.map((m) => m.id).filter((id) => id && !skipGroq.test(id)).sort((a, b) => (rankGroq(a) - rankGroq(b)) || a.localeCompare(b))
             : [];
           return {
             success: true,
