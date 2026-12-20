@@ -4399,3 +4399,209 @@ body.low-perf-mode .ambient-glow {
 }
 
 
+
+/* ============================================================================
+ * v0.9.0 Ask-First Clarification Chips, Pre-Flight Plan & Run Receipt Cards
+ * ============================================================================ */
+
+.clarification-card,
+.preflight-plan-card,
+.run-receipt-card {
+  background: rgba(14, 20, 18, 0.92);
+  border: 1px solid rgba(0, 255, 157, 0.28);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin: 10px 0;
+  font-size: 13px;
+  color: #e2e8f0;
+}
+
+.clarification-card-header,
+.preflight-card-header,
+.run-receipt-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.clarification-card-header h4 {
+  margin: 0;
+  font-size: 13.5px;
+  color: #f1f5f9;
+}
+
+.clarification-badge,
+.preflight-badge,
+.run-receipt-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 4px;
+  color: #00ff9d;
+  background: rgba(0, 255, 157, 0.12);
+  border: 1px solid rgba(0, 255, 157, 0.3);
+}
+
+.clarify-question-row {
+  margin-bottom: 10px;
+}
+
+.clarify-question-label {
+  font-size: 12px;
+  color: #cbd5e1;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.clarify-option-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.clarify-option-chip {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #cbd5e1;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-family: 'JetBrains Mono', monospace;
+  cursor: pointer;
+}
+
+.clarify-option-chip.active,
+.clarify-option-chip:hover {
+  border-color: rgba(0, 255, 157, 0.65);
+  color: #00ff9d;
+  background: rgba(0, 255, 157, 0.1);
+}
+
+.clarification-card-actions,
+.preflight-card-actions,
+.run-receipt-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.btn-skip-defaults,
+.btn-preflight-cancel,
+.btn-copy-receipt,
+.btn-export-receipt {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #cbd5e1;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-lock-plan,
+.btn-preflight-approve {
+  background: rgba(0, 255, 157, 0.18);
+  border: 1px solid rgba(0, 255, 157, 0.55);
+  color: #00ff9d;
+  border-radius: 6px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.preflight-meta-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #94a3b8;
+  margin-bottom: 10px;
+}
+
+.preflight-tier-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.preflight-grid,
+.run-receipt-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.preflight-section h5 {
+  margin: 0 0 4px 0;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #94a3b8;
+}
+
+.preflight-section ul {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 11.5px;
+}
+
+.preflight-empty {
+  color: #64748b;
+  list-style: none;
+  margin-left: -16px;
+}
+
+.run-receipt-verdict {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 4px;
+  letter-spacing: 0.06em;
+}
+
+.verdict-verified {
+  color: #00ff9d;
+  background: rgba(0, 255, 157, 0.14);
+  border: 1px solid rgba(0, 255, 157, 0.45);
+}
+
+.verdict-unverified {
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+.verdict-failed {
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+}
+
+.rr-label {
+  display: block;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+}
+
+.rr-val {
+  display: block;
+  font-size: 12px;
+  color: #f1f5f9;
+  font-family: 'JetBrains Mono', monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

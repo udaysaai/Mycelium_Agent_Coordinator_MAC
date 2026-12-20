@@ -3301,3 +3301,122 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 });
+
+/* ============================================================================
+ * v0.9.0 Ask-First Clarification Gate, Pre-Flight Plan & Run Receipt Cards
+ * ============================================================================ */
+
+function renderAskFirstClarificationCard(questions, onResolve) {
+  const feed = document.getElementById('stream-feed');
+  if (!feed || !window.AskFirstUI) return null;
+
+  const wrapper = document.createElement('div');
+  wrapper.innerHTML = window.AskFirstUI.renderClarificationCardHtml(questions);
+  const card = wrapper.firstElementChild;
+  if (!card) return null;
+
+  const selectedAnswers = {};
+  (questions || []).forEach((q) => {
+    if (q && q.id) selectedAnswers[q.id] = q.default;
+  });
+
+  card.querySelectorAll('.clarify-option-chip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const qid = btn.getAttribute('data-question-id');
+      const val = btn.getAttribute('data-option-value');
+      if (!qid) return;
+      selectedAnswers[qid] = val;
+      card.querySelectorAll(`.clarify-option-chip[data-question-id="${qid}"]`).forEach((b) => {
+        b.classList.remove('active');
+      });
+      btn.classList.add('active');
+    });
+  });
+
+  const skipBtn = card.querySelector('[data-action="skip-defaults"]');
+  if (skipBtn) {
+    skipBtn.title = 'Skip & use safe defaults';
+    skipBtn.addEventListener('click', () => {
+      if (typeof onResolve === 'function') onResolve({ answers: null, skipDefaults: true });
+    });
+  }
+
+  const lockBtn = card.querySelector('[data-action="lock-answers"]');
+  if (lockBtn) {
+    lockBtn.addEventListener('click', () => {
+      if (typeof onResolve === 'function') onResolve({ answers: { ...selectedAnswers }, skipDefaults: false });
+    });
+  }
+
+  feed.appendChild(card);
+  return card;
+}
+
+function renderPreflightPlanCard(plan, meta, onApprove, onCancel) {
+  const feed = document.getElementById('stream-feed');
+  if (!feed || !window.AskFirstUI) return null;
+
+  const wrapper = document.createElement('div');
+  wrapper.innerHTML = window.AskFirstUI.renderPreflightPlanCardHtml(plan, meta);
+  const card = wrapper.firstElementChild;
+  if (!card) return null;
+
+  const approveBtn = card.querySelector('[data-action="approve-run"]');
+  if (approveBtn) {
+    approveBtn.title = 'Approve & Run';
+    approveBtn.addEventListener('click', () => {
+      approveBtn.disabled = true;
+      if (typeof onApprove === 'function') onApprove(meta, plan);
+    });
+  }
+
+  const cancelBtn = card.querySelector('[data-action="cancel-plan"]');
+  if (cancelBtn) {
+    cancelBtn.addEventListener('click', () => {
+      card.remove();
+      if (typeof onCancel === 'function') onCancel();
+    });
+  }
+
+  feed.appendChild(card);
+  return card;
+}
+
+function renderRunReceiptCard(receipt) {
+  const feed = document.getElementById('stream-feed');
+  if (!feed || !window.AskFirstUI) return null;
+
+  const wrapper = document.createElement('div');
+  wrapper.innerHTML = window.AskFirstUI.renderRunReceiptCardHtml(receipt);
+  const card = wrapper.firstElementChild;
+  if (!card) return null;
+
+  const copyBtn = card.querySelector('[data-action="copy-receipt"]');
+  if (copyBtn) {
+    copyBtn.addEventListener('click', async () => {
+      const jsonText = JSON.stringify(receipt || {}, null, 2);
+      try {
+        await navigator.clipboard.writeText(jsonText);
+        copyBtn.textContent = 'Copied';
+      } catch (_e) {
+        copyBtn.textContent = 'Copy Ready';
+      }
+    });
+  }
+
+  const exportBtn = card.querySelector('[data-action="export-receipt"]');
+  if (exportBtn) {
+    exportBtn.addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(receipt || {}, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `run_receipt_${(receipt && receipt.contractId) || 'session'}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  }
+
+  feed.appendChild(card);
+  return card;
+}
