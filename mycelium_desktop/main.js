@@ -645,7 +645,7 @@ async function testProviderConnection({ provider, key, apiKey, endpoint, model, 
         const latencyMs = Date.now() - start;
         if (res.status === 200) {
           const data = await res.json().catch(() => ({}));
-          const skipGroq = /whisper|tts|orpheus|playai|guard|safeguard|embed/i;
+          const skipGroq = /whisper|tts|orpheus|playai|guard|safeguard|embed|transcribe/i;
           const rankGroq = (id) => {
             if (/llama-3\.3-70b/i.test(id)) return 0;
             if (/gpt-oss-120b/i.test(id)) return 1;
@@ -657,11 +657,25 @@ async function testProviderConnection({ provider, key, apiKey, endpoint, model, 
           const models = Array.isArray(data.data)
             ? data.data.map((m) => m.id).filter((id) => id && !skipGroq.test(id)).sort((a, b) => (rankGroq(a) - rankGroq(b)) || a.localeCompare(b))
             : [];
+          const accountInfo = {
+            plan: 'Not exposed by Groq API',
+            rateLimitRequests: res.headers.get('x-ratelimit-remaining-requests')
+              ? `${res.headers.get('x-ratelimit-remaining-requests')} / ${res.headers.get('x-ratelimit-limit-requests') || '?'}`
+              : 'Shown after first chat request',
+            rateLimitTokens: res.headers.get('x-ratelimit-remaining-tokens')
+              ? `${res.headers.get('x-ratelimit-remaining-tokens')} / ${res.headers.get('x-ratelimit-limit-tokens') || '?'}`
+              : 'Shown after first chat request',
+            contextLimit: 'Per model (see docs)',
+            latencyMs
+          };
+          const modelMeta = models.map((id) => ({ id, group: 'chat', label: id }));
           return {
             success: true,
             valid: true,
             message: models.length ? `Connected to Groq (${models.length} chat models)` : 'Connected to Groq',
             models,
+            modelMeta,
+            accountInfo,
             latencyMs
           };
         }
@@ -691,19 +705,57 @@ async function testProviderConnection({ provider, key, apiKey, endpoint, model, 
         const latencyMs = Date.now() - start;
         if (res.status === 200) {
           const data = await res.json().catch(() => ({}));
-          const skipGemini = /(-image|-tts|-embedding|embedding-|imagen|veo|computer-use|customtools|live-|aqa|robotics|learnlm|antigravity)/i;
-          const models = Array.isArray(data.models)
-            ? data.models
-                .filter((m) => !Array.isArray(m.supportedGenerationMethods) || m.supportedGenerationMethods.includes('generateContent'))
-                .map((m) => String(m.name || '').replace(/^models\//, ''))
-                .filter((id) => id && !skipGemini.test(id))
-                .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+          const skipGemini = /(-image|-tts|-embedding|embedding-|imagen|veo|lyria|nano-banana|transcribe|computer-use|customtools|live-|aqa|robotics|learnlm|antigravity)/i;
+          const paidLikelyGemini = /(gemini-4-neon|gemini-4-carbon|gemini-4-argon|gemini-pro-latest|gemini-.*-pro)/i;
+          const rankGemini = (id) => {
+            if (/^gemini-4-helium|^gemini-helium/i.test(id)) return 0;
+            if (/^gemini-4-hydrogen/i.test(id)) return 1;
+            if (/^gemini-flash-latest/i.test(id)) return 2;
+            if (/^gemini-flash-lite-latest/i.test(id)) return 3;
+            if (/^gemma-4-/i.test(id)) return 4;
+            if (/^gemini-omni/i.test(id)) return 5;
+            if (/flash/i.test(id)) return 6;
+            if (paidLikelyGemini.test(id)) return 9;
+            return 7;
+          };
+          const rawModels = Array.isArray(data.models)
+            ? data.models.filter((m) => !Array.isArray(m.supportedGenerationMethods) || m.supportedGenerationMethods.includes('generateContent'))
             : [];
+          const filtered = rawModels
+            .map((m) => ({
+              id: String(m.name || '').replace(/^models\//, ''),
+              inputTokenLimit: m.inputTokenLimit || null,
+              outputTokenLimit: m.outputTokenLimit || null
+            }))
+            .filter((m) => m.id && !skipGemini.test(m.id))
+            .sort((a, b) => (rankGemini(a.id) - rankGemini(b.id)) || b.id.localeCompare(a.id, undefined, { numeric: true }));
+
+          const models = filtered.map((m) => m.id);
+          const modelMeta = filtered.map((m) => {
+            const mayRequireBilling = paidLikelyGemini.test(m.id);
+            const ctxStr = m.inputTokenLimit ? ` · ${Math.round(m.inputTokenLimit / 1000)}k ctx` : '';
+            return {
+              id: m.id,
+              group: mayRequireBilling ? 'billing' : 'free',
+              label: mayRequireBilling ? `${m.id} (may require billing)${ctxStr}` : `${m.id}${ctxStr}`
+            };
+          });
+          const topCtx = filtered[0] && filtered[0].inputTokenLimit ? `${Math.round(filtered[0].inputTokenLimit / 1000)}k input / ${Math.round((filtered[0].outputTokenLimit || 0) / 1000)}k output` : 'Reported per model';
+          const accountInfo = {
+            plan: 'Not exposed by Gemini API key',
+            rateLimitRequests: 'Enforced per key (429 if exceeded)',
+            rateLimitTokens: 'Not exposed by Gemini /models API',
+            contextLimit: topCtx,
+            modelsVisible: `${models.length} chat (${rawModels.length - models.length} media filtered)`,
+            latencyMs
+          };
           return {
             success: true,
             valid: true,
             message: models.length ? `Connected to Google AI Studio (${models.length} chat models)` : 'Google AI Studio Verified',
             models,
+            modelMeta,
+            accountInfo,
             latencyMs
           };
         }

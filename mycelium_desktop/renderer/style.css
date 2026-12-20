@@ -5224,3 +5224,47 @@ body,
   background: #27272a !important;
   color: #ececef !important;
 }
+
+/* Honest Live Account & Quota Info Card */
+.account-info-card {
+  margin-top: 12px;
+  background: #141416;
+  border: 1px solid #2a2a2f;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.account-info-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: #9898a3;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+
+.account-info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.account-info-item {
+  min-width: 0;
+}
+
+.ai-key {
+  display: block;
+  font-size: 10.5px;
+  color: #71717a;
+}
+
+.ai-val {
+  display: block;
+  font-size: 12px;
+  color: #ececef;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

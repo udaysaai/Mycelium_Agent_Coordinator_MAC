@@ -480,8 +480,17 @@
       if (el.settingOpenaiModel) el.settingOpenaiModel.value = state.config.openaiModel || 'gpt-4o-mini';
       if (el.settingOpenaiKey) el.settingOpenaiKey.value = state.config.openaiApiKey || '';
 
-      // Gemini
-      if (el.settingGeminiModel) el.settingGeminiModel.value = state.config.geminiModel || 'gemini-2.0-flash';
+      // Gemini (ensure saved model is shown immediately, never blank)
+      if (el.settingGeminiModel) {
+        const savedGem = state.config.geminiModel || '';
+        if (savedGem && !Array.from(el.settingGeminiModel.options).some((o) => o.value === savedGem)) {
+          const opt = document.createElement('option');
+          opt.value = savedGem;
+          opt.textContent = `${savedGem} (Saved)`;
+          el.settingGeminiModel.appendChild(opt);
+        }
+        el.settingGeminiModel.value = savedGem || el.settingGeminiModel.options[0]?.value || '';
+      }
       if (el.settingGeminiKey) el.settingGeminiKey.value = state.config.geminiApiKey || '';
 
       // Ollama
@@ -703,7 +712,7 @@
       const isSuccess = Boolean(res.success || res.valid);
       const msg = res.message || (isSuccess ? 'Connected successfully' : 'Verification failed');
 
-      // Populate live model dropdown from provider API response (replaces static list)
+      // Populate live model dropdown from provider API response (grouped & never blank)
       if (isSuccess && Array.isArray(res.models) && res.models.length > 0) {
         const selectIdMap = {
           groq: 'setting-groq-model',
@@ -715,12 +724,39 @@
         if (selectEl) {
           const previousVal = selectEl.value || model || '';
           selectEl.innerHTML = '';
-          res.models.forEach((modelId) => {
-            const opt = document.createElement('option');
-            opt.value = modelId;
-            opt.textContent = modelId;
-            selectEl.appendChild(opt);
-          });
+
+          const metaList = Array.isArray(res.modelMeta) && res.modelMeta.length > 0
+            ? res.modelMeta
+            : res.models.map((id) => ({ id, group: 'chat', label: id }));
+
+          const hasBillingSplit = metaList.some((m) => m.group === 'billing');
+          if (hasBillingSplit) {
+            const freeGroup = document.createElement('optgroup');
+            freeGroup.label = 'Chat Models (Free-Friendly)';
+            const billingGroup = document.createElement('optgroup');
+            billingGroup.label = 'May Require Billing';
+
+            metaList.forEach((m) => {
+              const opt = document.createElement('option');
+              opt.value = m.id;
+              opt.textContent = m.label || m.id;
+              if (m.group === 'billing') {
+                billingGroup.appendChild(opt);
+              } else {
+                freeGroup.appendChild(opt);
+              }
+            });
+            if (freeGroup.children.length > 0) selectEl.appendChild(freeGroup);
+            if (billingGroup.children.length > 0) selectEl.appendChild(billingGroup);
+          } else {
+            metaList.forEach((m) => {
+              const opt = document.createElement('option');
+              opt.value = m.id;
+              opt.textContent = m.label || m.id;
+              selectEl.appendChild(opt);
+            });
+          }
+
           if (previousVal && res.models.includes(previousVal)) {
             selectEl.value = previousVal;
           } else {
@@ -736,6 +772,35 @@
             state.config[cfgKeyMap[normProv]] = selectEl.value;
           }
         }
+      }
+
+      // Render honest Account & Quota Info card under the validation pill
+      if (isSuccess && res.accountInfo && pill && pill.parentElement && pill.parentElement.parentElement) {
+        const container = pill.parentElement.parentElement;
+        const cardId = `account-info-card-${normProv}`;
+        let infoCard = document.getElementById(cardId);
+        if (!infoCard) {
+          infoCard = document.createElement('div');
+          infoCard.id = cardId;
+          infoCard.className = 'account-info-card';
+          container.appendChild(infoCard);
+        }
+        const ai = res.accountInfo;
+        const rows = [
+          ['Plan / Tier', ai.plan || 'Not exposed by provider API'],
+          ['Requests Quota', ai.rateLimitRequests || 'Not exposed'],
+          ['Tokens Quota', ai.rateLimitTokens || 'Not exposed'],
+          ['Context Limit', ai.contextLimit || 'Per model'],
+          ['Models Shown', ai.modelsVisible || (Array.isArray(res.models) ? `${res.models.length} chat` : 'N/A')],
+          ['Check Latency', ai.latencyMs !== undefined ? `${ai.latencyMs} ms` : 'N/A']
+        ];
+        infoCard.innerHTML =
+          `<div class="account-info-title">Account &amp; API Info (live from provider)</div>` +
+          `<div class="account-info-grid">` +
+          rows.map(([k, v]) =>
+            `<div class="account-info-item"><span class="ai-key">${escapeHtml(k)}</span><span class="ai-val">${escapeHtml(v)}</span></div>`
+          ).join('') +
+          `</div>`;
       }
 
       // Update in-memory state
