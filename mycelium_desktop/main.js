@@ -645,11 +645,14 @@ async function testProviderConnection({ provider, key, apiKey, endpoint, model, 
         const latencyMs = Date.now() - start;
         if (res.status === 200) {
           const data = await res.json().catch(() => ({}));
-          const models = Array.isArray(data.data) ? data.data.map((m) => m.id).filter(Boolean).sort() : [];
+          const skipGroq = /whisper|tts|playai|guard|safeguard|embed/i;
+          const models = Array.isArray(data.data)
+            ? data.data.map((m) => m.id).filter((id) => id && !skipGroq.test(id)).sort()
+            : [];
           return {
             success: true,
             valid: true,
-            message: models.length ? `Connected to Groq (${models.length} live models)` : 'Connected to Groq (LPU Active)',
+            message: models.length ? `Connected to Groq (${models.length} chat models)` : 'Connected to Groq',
             models,
             latencyMs
           };
@@ -680,17 +683,18 @@ async function testProviderConnection({ provider, key, apiKey, endpoint, model, 
         const latencyMs = Date.now() - start;
         if (res.status === 200) {
           const data = await res.json().catch(() => ({}));
+          const skipGemini = /(-image|-tts|-embedding|embedding-|imagen|veo|computer-use|customtools|live-|aqa|robotics|learnlm|antigravity)/i;
           const models = Array.isArray(data.models)
             ? data.models
                 .filter((m) => !Array.isArray(m.supportedGenerationMethods) || m.supportedGenerationMethods.includes('generateContent'))
                 .map((m) => String(m.name || '').replace(/^models\//, ''))
-                .filter(Boolean)
-                .sort()
+                .filter((id) => id && !skipGemini.test(id))
+                .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
             : [];
           return {
             success: true,
             valid: true,
-            message: models.length ? `Google AI Studio Verified (${models.length} live models)` : 'Google AI Studio Verified',
+            message: models.length ? `Connected to Google AI Studio (${models.length} chat models)` : 'Google AI Studio Verified',
             models,
             latencyMs
           };
@@ -722,11 +726,14 @@ async function testProviderConnection({ provider, key, apiKey, endpoint, model, 
         const latencyMs = Date.now() - start;
         if (res.status === 200) {
           const data = await res.json().catch(() => ({}));
-          const models = Array.isArray(data.data) ? data.data.map((m) => m.id).filter(Boolean).sort() : [];
+          const skipOpenai = /whisper|tts|dall-e|embedding|moderation|realtime|audio|transcribe|search|image/i;
+          const models = Array.isArray(data.data)
+            ? data.data.map((m) => m.id).filter((id) => id && !skipOpenai.test(id)).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+            : [];
           return {
             success: true,
             valid: true,
-            message: models.length ? `Connected to OpenAI (${models.length} live models)` : 'Connected to OpenAI',
+            message: models.length ? `Connected to OpenAI (${models.length} chat models)` : 'Connected to OpenAI',
             models,
             latencyMs
           };

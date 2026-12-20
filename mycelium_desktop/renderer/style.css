@@ -4984,3 +4984,243 @@ body,
 .mesh-table-card-title {
   color: #ececef !important;
 }
+
+/* ============================================================================
+ * Calm Neutral Settings Modal Rebuild (Linear / Claude Desktop Aesthetic)
+ * Zero neon glows, crisp borders, readable spacing, clean off-white CTA.
+ * ============================================================================ */
+
+.settings-modal-backdrop {
+  background: rgba(10, 10, 12, 0.72) !important;
+  backdrop-filter: blur(8px) !important;
+}
+
+.settings-hub-card {
+  background: #19191c !important;
+  border: 1px solid #2a2a2f !important;
+  border-radius: 12px !important;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6) !important;
+  color: #ececef !important;
+  max-width: 720px !important;
+  width: min(92vw, 720px) !important;
+}
+
+.settings-hub-header {
+  border-bottom: 1px solid #2a2a2f !important;
+  padding: 18px 22px !important;
+  background: transparent !important;
+}
+
+.settings-hub-header h3 {
+  color: #ececef !important;
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  margin: 0 0 2px 0 !important;
+}
+
+.settings-hub-header p {
+  color: #9898a3 !important;
+  font-size: 12.5px !important;
+  margin: 0 !important;
+}
+
+.settings-icon-glyph {
+  background: #1f1f23 !important;
+  border: 1px solid #2a2a2f !important;
+  color: #9898a3 !important;
+  box-shadow: none !important;
+  border-radius: 8px !important;
+}
+
+.hub-provider-selector-bar {
+  background: #161618 !important;
+  border-bottom: 1px solid #2a2a2f !important;
+  padding: 12px 22px !important;
+}
+
+.settings-nav-pills {
+  gap: 6px !important;
+}
+
+.settings-nav-pill {
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  color: #9898a3 !important;
+  border-radius: 7px !important;
+  padding: 6px 11px !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+}
+
+.settings-nav-pill:hover {
+  background: #1f1f23 !important;
+  color: #ececef !important;
+}
+
+.settings-nav-pill.active {
+  background: #27272a !important;
+  border: 1px solid #3f3f46 !important;
+  color: #ececef !important;
+  box-shadow: none !important;
+}
+
+.hub-provider-dropdown,
+.settings-select,
+.settings-input {
+  background: #141416 !important;
+  border: 1px solid #2a2a2f !important;
+  color: #ececef !important;
+  border-radius: 8px !important;
+  padding: 9px 12px !important;
+  font-size: 13px !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+.hub-provider-dropdown:focus,
+.settings-select:focus,
+.settings-input:focus {
+  border-color: #5b8def !important;
+  box-shadow: 0 0 0 2px rgba(91, 141, 239, 0.16) !important;
+}
+
+.settings-hub-content {
+  padding: 20px 22px !important;
+}
+
+.active-engine-bar {
+  background: #1f1f23 !important;
+  border: 1px solid #2a2a2f !important;
+  border-radius: 10px !important;
+  padding: 14px 16px !important;
+  margin-bottom: 18px !important;
+  box-shadow: none !important;
+}
+
+.engine-title {
+  color: #ececef !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+}
+
+.engine-desc {
+  color: #9898a3 !important;
+  font-size: 12px !important;
+}
+
+.use-as-engine-btn {
+  background: #27272a !important;
+  border: 1px solid #3f3f46 !important;
+  color: #ececef !important;
+  border-radius: 7px !important;
+  padding: 6px 12px !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+}
+
+.use-as-engine-btn:hover {
+  background: #323238 !important;
+}
+
+.use-as-engine-btn.is-active {
+  background: rgba(63, 185, 80, 0.12) !important;
+  border-color: rgba(63, 185, 80, 0.35) !important;
+  color: #3fb950 !important;
+}
+
+.settings-field label {
+  color: #9898a3 !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.05em !important;
+}
+
+.validate-key-btn,
+.test-connection-btn {
+  background: #27272a !important;
+  border: 1px solid #3f3f46 !important;
+  color: #ececef !important;
+  border-radius: 7px !important;
+  padding: 7px 12px !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+}
+
+.validate-key-btn:hover,
+.test-connection-btn:hover {
+  background: #323238 !important;
+}
+
+.validation-pill {
+  box-shadow: none !important;
+  border-radius: 7px !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  padding: 6px 11px !important;
+}
+
+.validation-pill.valid {
+  background: rgba(63, 185, 80, 0.1) !important;
+  border: 1px solid rgba(63, 185, 80, 0.32) !important;
+  color: #3fb950 !important;
+}
+
+.validation-pill.invalid {
+  background: rgba(248, 113, 113, 0.1) !important;
+  border: 1px solid rgba(248, 113, 113, 0.32) !important;
+  color: #f87171 !important;
+}
+
+.settings-hub-footer {
+  background: #161618 !important;
+  border-top: 1px solid #2a2a2f !important;
+  padding: 14px 22px !important;
+}
+
+.settings-status-strip,
+.active-brain-pill {
+  background: transparent !important;
+  border: none !important;
+  color: #9898a3 !important;
+  font-size: 12px !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+
+.btn-save-settings,
+.primary-save-btn {
+  background: #e4e4e7 !important;
+  border: 1px solid #e4e4e7 !important;
+  color: #141416 !important;
+  border-radius: 7px !important;
+  padding: 7px 16px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+}
+
+.btn-save-settings:hover,
+.primary-save-btn:hover {
+  background: #f4f4f5 !important;
+}
+
+.btn-close-settings,
+.secondary-close-btn {
+  background: transparent !important;
+  border: 1px solid #2a2a2f !important;
+  color: #9898a3 !important;
+  border-radius: 7px !important;
+  padding: 7px 14px !important;
+  font-size: 12.5px !important;
+  box-shadow: none !important;
+}
+
+.btn-close-settings:hover,
+.secondary-close-btn:hover {
+  background: #27272a !important;
+  color: #ececef !important;
+}

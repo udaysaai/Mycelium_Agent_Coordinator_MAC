@@ -318,8 +318,8 @@
               </svg>
             </div>
             <div>
-              <h3>Provider & Mesh Intelligence Hub</h3>
-              <p>Configure model inference brains, custom endpoints, and live semantic vector registry.</p>
+              <h3>Settings</h3>
+              <p>Configure appearance, workspace, API providers, and local MCP tools.</p>
             </div>
           </div>
           <button id="close-settings-btn" class="settings-close-btn" title="Close Settings">
@@ -372,12 +372,12 @@
                     <option value="tab-general" data-category="general">General & System (Workspace, Tray, Behavior)</option>
                   </optgroup>
                   <optgroup label="MODEL PROVIDERS">
-                    <option value="tab-groq" data-provider="groq">Groq (Llama 3.3 70B — Ultra-Fast)</option>
-                    <option value="tab-anthropic" data-provider="claude">Anthropic (Claude 3.5 Sonnet)</option>
-                    <option value="tab-openai" data-provider="openai">OpenAI (GPT-4o / o1)</option>
-                    <option value="tab-gemini" data-provider="gemini">Google Gemini (2.0 Flash / Pro)</option>
-                    <option value="tab-ollama" data-provider="ollama">Ollama (Local Offline / 0-Cost)</option>
-                    <option value="tab-custom" data-provider="custom">Custom Endpoint (OpenRouter, DeepSeek, Local)</option>
+                    <option value="tab-groq" data-provider="groq">Groq</option>
+                    <option value="tab-anthropic" data-provider="claude">Anthropic (Claude)</option>
+                    <option value="tab-openai" data-provider="openai">OpenAI</option>
+                    <option value="tab-gemini" data-provider="gemini">Google Gemini</option>
+                    <option value="tab-ollama" data-provider="ollama">Ollama (Local)</option>
+                    <option value="tab-custom" data-provider="custom">Custom Endpoint (OpenRouter / Local)</option>
                   </optgroup>
                   <optgroup label="NETWORK INFRASTRUCTURE">
                     <option value="tab-mesh" data-provider="mesh">Mycelium Mesh (Vector Registry)</option>
@@ -974,8 +974,8 @@
                 <div class="engine-bar-left">
                   <span class="engine-indicator-dot" id="dot-gemini"></span>
                   <div>
-                    <div class="engine-title">Google Gemini Flash / Pro</div>
-                    <div class="engine-desc">1M+ token context window and high-speed multimodal reasoning</div>
+                    <div class="engine-title">Google Gemini</div>
+                    <div class="engine-desc">Live chat models fetched directly from Google AI Studio API</div>
                   </div>
                 </div>
                 <button type="button" class="use-as-engine-btn" data-provider="gemini" id="use-gemini-btn">
