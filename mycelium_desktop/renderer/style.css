@@ -5268,3 +5268,49 @@ body,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Calm Inline Error Row + Retry Button */
+.stream-msg-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin: 8px 0;
+  background: rgba(248, 113, 113, 0.08);
+  border: 1px solid rgba(248, 113, 113, 0.25);
+  border-radius: 10px;
+  color: #fca5a5;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.error-row-text {
+  min-width: 0;
+  word-break: break-word;
+}
+
+.error-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.btn-inline-retry,
+.btn-inline-settings {
+  background: #27272a;
+  border: 1px solid #3f3f46;
+  color: #ececef;
+  border-radius: 6px;
+  padding: 4px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.btn-inline-retry:hover,
+.btn-inline-settings:hover {
+  background: #323238;
+  border-color: #52525b;
+}

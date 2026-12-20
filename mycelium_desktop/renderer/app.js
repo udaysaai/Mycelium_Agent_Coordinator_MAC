@@ -2261,7 +2261,7 @@
   // -------------------------------------------------------------------------
   // End-to-End Chat & Tool Execution Pipeline
   // -------------------------------------------------------------------------
-  async function handleSendPrompt() {
+  async function handleSendPrompt(isRetry = false) {
     const text = el.promptInput.value.trim();
     if (!text || state.isDispatching) return;
 
@@ -2296,9 +2296,11 @@
     state.lastPrompt = text;
     setExecutionActive(true);
 
-    // 1. Append user message to stream and track tokens
-    appendUserMessage(text);
-    updateTokenTally(estimateTokens(text));
+    // 1. Append user message to stream and track tokens (skip duplicate bubble on Retry)
+    if (!isRetry) {
+      appendUserMessage(text);
+      updateTokenTally(estimateTokens(text));
+    }
     state.conversationHistory.push({ role: 'user', content: text });
 
     el.promptInput.value = '';
@@ -2326,22 +2328,23 @@
         return;
       }
 
-      // Handle missing API key honestly (never hide behind silent fallback)
+      // Handle missing API key honestly with inline Retry + Open Settings
       if (llmRes.success === false && llmRes.error === 'MISSING_API_KEY') {
         removeThinkingBubble();
         setExecutionActive(false);
         const providerLabel = llmRes.provider || provName;
-        renderAssistantMessage(`${providerLabel} request failed: No API key configured. Open Settings to add your key.`);
+        renderProviderErrorMessage(providerLabel, 'No API key configured.', text, true);
         return;
       }
 
-      // Handle other LLM errors (401, 404, 429, network, invalid model) honestly in chat
+      // Handle other LLM errors (401, 404, 429, network, fetch failed) honestly with inline Retry
       if (llmRes.success === false) {
         removeThinkingBubble();
         setExecutionActive(false);
         const providerLabel = llmRes.provider || provName;
         const reason = llmRes.error || 'Unknown error';
-        renderAssistantMessage(`${providerLabel} request failed: ${reason}`);
+        const isKeyError = /401|403|api key|unauthorized/i.test(reason);
+        renderProviderErrorMessage(providerLabel, reason, text, isKeyError);
         logTerminal('stderr', `[LLM Gateway Error] ${providerLabel}: ${reason}`);
         return;
       }
@@ -2399,7 +2402,7 @@
       removeThinkingBubble();
       setExecutionActive(false);
       logTerminal('stderr', `[Pipeline Error] ${err.message}`);
-      renderAssistantMessage(`${provName} request failed: ${err.message}`);
+      renderProviderErrorMessage(provName, err.message, text, false);
     }
   }
 
@@ -2444,6 +2447,66 @@
     msg.className = 'stream-msg-assistant';
     msg.innerHTML = formatMarkdown(markdownText);
     el.streamFeed.appendChild(msg);
+    scrollToBottom();
+  }
+
+  function renderProviderErrorMessage(providerLabel, reason, failedPrompt, isKeyError) {
+    const row = document.createElement('div');
+    row.className = 'stream-msg-error';
+
+    const textEl = document.createElement('span');
+    textEl.className = 'error-row-text';
+    textEl.textContent = `${providerLabel} request failed: ${reason}`;
+    row.appendChild(textEl);
+
+    const actions = document.createElement('div');
+    actions.className = 'error-row-actions';
+
+    if (failedPrompt) {
+      const retryBtn = document.createElement('button');
+      retryBtn.type = 'button';
+      retryBtn.className = 'btn-inline-retry';
+      retryBtn.textContent = 'Retry';
+      retryBtn.addEventListener('click', () => {
+        if (state.isDispatching) return;
+        row.remove();
+        // Remove the duplicate trailing user entry so history stays clean on retry
+        if (
+          state.conversationHistory.length > 0 &&
+          state.conversationHistory[state.conversationHistory.length - 1].role === 'user' &&
+          state.conversationHistory[state.conversationHistory.length - 1].content === failedPrompt
+        ) {
+          state.conversationHistory.pop();
+        }
+        el.promptInput.value = failedPrompt;
+        handleSendPrompt(true);
+      });
+      actions.appendChild(retryBtn);
+    }
+
+    if (isKeyError) {
+      const settingsBtn = document.createElement('button');
+      settingsBtn.type = 'button';
+      settingsBtn.className = 'btn-inline-settings';
+      settingsBtn.textContent = 'Open Settings';
+      settingsBtn.addEventListener('click', () => {
+        const provTabMap = {
+          groq: 'tab-groq',
+          gemini: 'tab-gemini',
+          'google gemini': 'tab-gemini',
+          openai: 'tab-openai',
+          claude: 'tab-anthropic',
+          anthropic: 'tab-anthropic',
+          ollama: 'tab-ollama',
+          custom: 'tab-custom'
+        };
+        openSettingsModal(provTabMap[String(providerLabel || '').toLowerCase()] || 'tab-groq');
+      });
+      actions.appendChild(settingsBtn);
+    }
+
+    row.appendChild(actions);
+    el.streamFeed.appendChild(row);
     scrollToBottom();
   }
 
