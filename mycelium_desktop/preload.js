@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('mycelium', {
   removeMcpServer: (name) => ipcRenderer.invoke('mcp:remove-server', name),
   agentEvaluateIntake: (payload) => ipcRenderer.invoke('agent:evaluate-intake', payload),
   agentRunRelay: (payload) => ipcRenderer.invoke('agent:run-relay', payload),
+  runDemoRecipe: (payload) => ipcRenderer.invoke('recipe:run-demo', payload),
 
   // Multi-Provider LLM Gateway & Validation
   executePrompt: (prompt, context) => ipcRenderer.invoke('llm:prompt', { prompt, context }),

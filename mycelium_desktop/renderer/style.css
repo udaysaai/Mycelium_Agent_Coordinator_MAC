@@ -5753,3 +5753,195 @@ body,
   font-size: 11px;
   color: #d4d4d8;
 }
+
+/* ============================================================================
+ * 3 Visual Glitch Fixes + Calm Neutral Recipes Modal
+ * ============================================================================ */
+
+/* Fix (a): Move Token Teaser cleanly above the input composer (zero overlap) */
+.token-teaser-card,
+.floating-teaser-card,
+#token-teaser-card {
+  bottom: 108px !important;
+  right: 20px !important;
+  z-index: 40 !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
+  border: 1px solid #2a2a2f !important;
+  background: #19191c !important;
+}
+
+/* Fix (c): Calm neutral HOL Guard modal (no harsh orange/green neon glow) */
+.hol-modal-card {
+  background: #19191c !important;
+  border: 1px solid #d29922 !important;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65) !important;
+}
+
+.hol-modal-card .hol-badge,
+.hol-zero-trust-badge {
+  background: rgba(210, 153, 34, 0.12) !important;
+  border: 1px solid rgba(210, 153, 34, 0.38) !important;
+  color: #d29922 !important;
+  box-shadow: none !important;
+}
+
+.hol-modal-card .btn-approve,
+#hol-approve-btn {
+  background: #e4e4e7 !important;
+  color: #141416 !important;
+  border: 1px solid #e4e4e7 !important;
+  box-shadow: none !important;
+}
+
+.hol-modal-card .btn-reject,
+#hol-reject-btn {
+  background: #27272a !important;
+  color: #ececef !important;
+  border: 1px solid #d29922 !important;
+  box-shadow: none !important;
+}
+
+/* Calm Recipes Modal */
+.recipes-modal-card {
+  background: #19191c;
+  border: 1px solid #2a2a2f;
+  border-radius: 12px;
+  width: min(92vw, 680px);
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 22px;
+  color: #ececef;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+  overflow-y: auto;
+}
+
+.recipes-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  border-bottom: 1px solid #2a2a2f;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+}
+
+.recipes-modal-header h3 {
+  margin: 0 0 2px 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.recipes-modal-header p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #9898a3;
+}
+
+.recipes-controls-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.recipes-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #d4d4d8;
+  cursor: pointer;
+}
+
+.recipes-run-btn {
+  margin-left: auto;
+  background: #e4e4e7;
+  color: #141416;
+  border: none;
+  border-radius: 7px;
+  padding: 7px 15px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.recipes-telemetry-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.rt-item {
+  background: #141416;
+  border: 1px solid #2a2a2f;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.rt-label {
+  display: block;
+  font-size: 10px;
+  color: #71717a;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.rt-val {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #ececef;
+  margin-top: 2px;
+}
+
+.recipes-steps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.recipe-step-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #1f1f23;
+  border: 1px solid #2a2a2f;
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+}
+
+.rs-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.rs-pending { background: #52525b; }
+.rs-verified { background: #3fb950; }
+.rs-repaired { background: #5b8def; }
+.rs-blocked { background: #d29922; }
+
+.rs-name { flex: 1; color: #ececef; }
+.rs-status { font-size: 11.5px; color: #9898a3; font-weight: 600; }
+
+.recipes-diff-card,
+.recipes-receipt-card {
+  background: #141416;
+  border: 1px solid #2a2a2f;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  margin-top: 8px;
+}
+
+.recipes-diff-card {
+  border-color: rgba(91, 141, 239, 0.45);
+}
+
+.recipes-receipt-card {
+  border-color: rgba(63, 185, 80, 0.4);
+}

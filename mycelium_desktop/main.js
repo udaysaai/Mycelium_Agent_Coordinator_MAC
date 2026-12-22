@@ -15,7 +15,7 @@ function getMCPStore() {
   let userData = CONFIG_DIR;
   try {
     if (app && typeof app.getPath === 'function') userData = app.getPath('userData');
-  } catch (_e) {}
+  } catch (_e) { }
   return new MCPServerStore(userData);
 }
 
@@ -28,7 +28,7 @@ function encryptSecretValue(val) {
     if (safeStorage && typeof safeStorage.isEncryptionAvailable === 'function' && safeStorage.isEncryptionAvailable()) {
       return 'enc:' + safeStorage.encryptString(s).toString('base64');
     }
-  } catch (_e) {}
+  } catch (_e) { }
   return s;
 }
 
@@ -49,7 +49,7 @@ function getHistoryStore() {
   let userData = CONFIG_DIR;
   try {
     if (app && typeof app.getPath === 'function') userData = app.getPath('userData');
-  } catch (_e) {}
+  } catch (_e) { }
   return new HistoryStore(userData);
 }
 const path = require('path');
@@ -358,7 +358,7 @@ function spawnPythonDaemon() {
         console.log(`[Supervisor] Supervisor process exited with code ${code}, signal ${signal}`);
         supervisorProcess = null;
         if (uiPipeClient) {
-          try { uiPipeClient.end(); } catch (e) {}
+          try { uiPipeClient.end(); } catch (e) { }
           uiPipeClient = null;
         }
       });
@@ -438,7 +438,7 @@ function spawnPythonDaemon() {
           try {
             const msg = JSON.parse(trimmed);
             handleDaemonMessage(msg);
-          } catch (err) {}
+          } catch (err) { }
         });
       }
     } catch (err) {
@@ -1333,11 +1333,11 @@ function createTray() {
     const icon = fs.existsSync(iconFile)
       ? nativeImage.createFromPath(iconFile)
       : nativeImage.createFromBuffer(
-          Buffer.from(
-            'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAClJREFUOE9jZKAQMFKon2HUAIbRMAgZA5y0j7pBURAOxjDgygGkOAIA4rQBD2T5k1UAAAAASUVORK5CYII=',
-            'base64'
-          )
-        );
+        Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAClJREFUOE9jZKAQMFKon2HUAIbRMAgZA5y0j7pBURAOxjDgygGkOAIA4rQBD2T5k1UAAAAASUVORK5CYII=',
+          'base64'
+        )
+      );
     tray = new Tray(icon);
     const contextMenu = Menu.buildFromTemplate([
       {
@@ -1403,7 +1403,7 @@ function createWindow() {
   if (storedCfg.zoomFactor) {
     try {
       mainWindow.webContents.setZoomFactor(Number(storedCfg.zoomFactor) || 1.0);
-    } catch (e) {}
+    } catch (e) { }
   }
 
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -1417,7 +1417,12 @@ function createWindow() {
       workspace: effectivePath
     });
 
-    if (process.env.MAC_UI_VERIFY_DIR) {
+    if (process.env.MAC_RECIPE_EVIDENCE_DIR) {
+      runRecipeUiEvidenceCapture(mainWindow, process.env.MAC_RECIPE_EVIDENCE_DIR).catch((err) => {
+        console.error('[Recipe UI Evidence Error]:', err);
+        app.exit(1);
+      });
+    } else if (process.env.MAC_UI_VERIFY_DIR) {
       runAutomatedUiEvidenceCapture(mainWindow, process.env.MAC_UI_VERIFY_DIR).catch((err) => {
         console.error('[UI Evidence Error]:', err);
         app.exit(1);
@@ -1557,7 +1562,7 @@ ipcMain.handle('run-reconciliation', async (_event, payload) => {
           resolve({ status: 'OK', result: res, manifestSha: sha });
           return;
         }
-      } catch (_) {}
+      } catch (_) { }
 
       reject(new Error(`Reconciliation failed with code ${code}: ${stderrData}`));
     });
@@ -1570,7 +1575,7 @@ ipcMain.handle('window:set-zoom', async (_event, factor) => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     try {
       mainWindow.webContents.setZoomFactor(num);
-    } catch (e) {}
+    } catch (e) { }
   }
   saveStoredConfig({ zoomFactor: num });
   return { success: true, zoomFactor: num };
@@ -1773,6 +1778,83 @@ ipcMain.handle('agent:run-relay', async (_event, payload) => {
   };
 });
 
+// Self-Healing Verified Recipe Runner IPC (real Playwright + Drift Lab portal)
+ipcMain.handle('recipe:run-demo', async (_event, payload) => {
+  const rootDir = path.resolve(__dirname, '..');
+  const pythonCmd = resolvePythonCommand() || (process.platform === 'win32' ? 'python' : 'python3');
+  const isPyLauncher = path.basename(pythonCmd).toLowerCase().startsWith('py');
+
+  return new Promise((resolve) => {
+    const reqJson = JSON.stringify({
+      drift_popup: Boolean(payload?.driftPopup),
+      drift_rename: Boolean(payload?.driftRename),
+      repair_enabled: payload?.repairEnabled !== false
+    });
+
+    const pyScript = [
+      'import sys, json, tempfile',
+      'from pathlib import Path',
+      `root = Path(${JSON.stringify(rootDir)})`,
+      'sys.path.insert(0, str(root))',
+      'sys.path.insert(0, str(root / "mac"))',
+      'from demo_recipe_portal.server import DriftLabServer',
+      'from state_store import StateStore',
+      'from recipe_engine import PostCondition, PreCheck, Recipe, RecipeEngine, RecipeStep, SemanticAnchor',
+      'from recipe_browser_adapter import PlaywrightRecipeAdapter',
+      `req = json.loads(${JSON.stringify(reqJson)})`,
+      'with tempfile.TemporaryDirectory() as td:',
+      '    tp = Path(td)',
+      '    out_dir = tp / "output"',
+      '    srv = DriftLabServer(output_dir=out_dir)',
+      '    base_url = srv.start()',
+      '    try:',
+      '        qs = []',
+      '        if req["drift_popup"]: qs.append("drift_popup=1")',
+      '        if req["drift_rename"]: qs.append("drift_rename=1")',
+      '        url = base_url + ("/?" + "&".join(qs) if qs else "")',
+      '        store = StateStore(db_path=tp / "rcp.db")',
+      '        export_path = str(out_dir / "portal_export.csv")',
+      '        recipe = Recipe(',
+      '            recipe_id="rcp_portal_ui",',
+      '            name="Portal CSV Export",',
+      '            allowed_origin=base_url,',
+      '            steps=[',
+      '                RecipeStep(step_id="step_1_records", name="Open Records", action_type="click", semantic_anchor=SemanticAnchor(role="button", name="Records", css="#nav-records", fallback_text="Records"), pre_check=PreCheck(url_prefix=base_url), post_condition=PostCondition(kind="dom_text_contains", expected="Records Table"), tier="T0"),',
+      '                RecipeStep(step_id="step_2_filter", name="Apply Filter", action_type="click", semantic_anchor=SemanticAnchor(role="button", name="Apply Filter", css="#btn-filter", fallback_text="Apply Filter"), pre_check=PreCheck(url_prefix=base_url), post_condition=PostCondition(kind="element_absent", expected="#filter-pending"), tier="T1"),',
+      '                RecipeStep(step_id="step_3_export", name="Export Report", action_type="click", semantic_anchor=SemanticAnchor(role="button", name="Export Report", css="#btn-export", fallback_text="Export Report"), pre_check=PreCheck(url_prefix=base_url), post_condition=PostCondition(kind="file_created_after", expected=export_path), tier="T1"),',
+      '            ],',
+      '        )',
+      '        def repair_fn(step, snapshot, reason):',
+      '            if not req["repair_enabled"]: return None',
+      '            if reason == "ANCHOR_DRIFT":',
+      '                return {"action_type": "click", "url": snapshot["url"], "semantic_anchor": {"role": "button", "name": "Download CSV", "css": "#btn-download-v2", "fallback_text": "Download CSV"}}',
+      '            return None',
+      '        with PlaywrightRecipeAdapter(start_url=url) as adapter:',
+      '            engine = RecipeEngine(state_store=store, adapter=adapter)',
+      '            res = engine.run_recipe(recipe, llm_repair_fn=repair_fn)',
+      '            data = res.model_dump(mode="json")',
+      '            data["checkpoints_saved"] = len(store.get_receipts(contract_id=recipe.recipe_id))',
+      '            print(json.dumps({"ok": True, **data}))',
+      '    finally:',
+      '        try: store.close()',
+      '        except Exception: pass',
+      '        srv.stop()'
+    ].join('\n');
+
+    const args = isPyLauncher ? ['-3', '-c', pyScript] : ['-c', pyScript];
+    execFile(pythonCmd, args, { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) {
+        return resolve({ ok: false, error: (stderr || err.message || 'Recipe runner failed').trim() });
+      }
+      try {
+        resolve(JSON.parse(stdout.trim()));
+      } catch (parseErr) {
+        resolve({ ok: false, error: 'Failed to parse recipe output: ' + parseErr.message });
+      }
+    });
+  });
+});
+
 // Multi-provider LLM prompt executor
 ipcMain.handle('llm:prompt', async (_event, { prompt, context }) => {
   return executeLLMPrompt(prompt, context);
@@ -1801,7 +1883,7 @@ ipcMain.handle('process:abort', async () => {
   if (activeLLMAbortController) {
     try {
       activeLLMAbortController.abort();
-    } catch (e) {}
+    } catch (e) { }
     activeLLMAbortController = null;
     llmAborted = true;
   }
@@ -1885,7 +1967,7 @@ function handleNativeWorkspaceTree() {
           });
         }
       }
-    } catch (e) {}
+    } catch (e) { }
     return entries.sort((a, b) => {
       if (a.isDir && !b.isDir) return -1;
       if (!a.isDir && b.isDir) return 1;
@@ -1950,7 +2032,7 @@ ipcMain.handle('submit-reconciliation-review', async (_event, payload) => {
           const resp = JSON.parse(chunk.toString('utf-8').trim());
           uiPipeClient.off('data', onData);
           resolve(resp);
-        } catch (e) {}
+        } catch (e) { }
       };
       uiPipeClient.on('data', onData);
       uiPipeClient.write(JSON.stringify(msg) + '\n');
@@ -1976,7 +2058,7 @@ ipcMain.handle('submit-reconciliation-gate', async (_event, payload) => {
           const resp = JSON.parse(chunk.toString('utf-8').trim());
           uiPipeClient.off('data', onData);
           resolve(resp);
-        } catch (e) {}
+        } catch (e) { }
       };
       uiPipeClient.on('data', onData);
       uiPipeClient.write(JSON.stringify(msg) + '\n');
@@ -1999,7 +2081,7 @@ ipcMain.handle('get-status', async () => {
             uiPipeClient.off('data', onData);
             resolve(resp);
           }
-        } catch (e) {}
+        } catch (e) { }
       };
       uiPipeClient.on('data', onData);
       uiPipeClient.write(JSON.stringify({ type: 'GET_STATUS', secret: activeUiSecret }) + '\n');
@@ -2159,12 +2241,12 @@ app.on('window-all-closed', () => {
   if (pythonDaemon) {
     try {
       pythonDaemon.kill();
-    } catch (e) {}
+    } catch (e) { }
   }
   if (registryProcess) {
     try {
       registryProcess.kill();
-    } catch (e) {}
+    } catch (e) { }
   }
   if (process.platform !== 'darwin') {
     app.quit();
@@ -2176,22 +2258,22 @@ app.on('will-quit', () => {
     try {
       uiPipeClient.write(JSON.stringify({ type: 'SHUTDOWN', secret: activeUiSecret }) + '\n');
       uiPipeClient.end();
-    } catch (e) {}
+    } catch (e) { }
   }
   if (supervisorProcess) {
     try {
       supervisorProcess.kill();
-    } catch (e) {}
+    } catch (e) { }
   }
   if (pythonDaemon) {
     try {
       pythonDaemon.kill();
-    } catch (e) {}
+    } catch (e) { }
   }
   if (registryProcess) {
     try {
       registryProcess.kill();
-    } catch (e) {}
+    } catch (e) { }
   }
 });
 
@@ -2287,6 +2369,76 @@ async function runAutomatedUiEvidenceCapture(win, outDir) {
   fs.writeFileSync(path.join(outDir, 'console_errors.json'), JSON.stringify({ errors }, null, 2), 'utf-8');
   console.log('[UI Evidence] Console errors count:', errors.length);
   saveStoredConfig({ simulate429Step2: false });
+  await wait(200);
+  app.exit(0);
+}
+
+async function runRecipeUiEvidenceCapture(win, outDir) {
+  fs.mkdirSync(outDir, { recursive: true });
+  const errors = [];
+  win.webContents.on('console-message', (_ev, level, message, line, sourceId) => {
+    if (level >= 3) errors.push(`${message} (${sourceId}:${line})`);
+  });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const snap = async (filename) => {
+    win.show();
+    win.focus();
+    let lastErr;
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      try {
+        await wait(350 * attempt);
+        const img = await win.webContents.capturePage();
+        fs.writeFileSync(path.join(outDir, filename), img.toPNG());
+        console.log('[Recipe Evidence] Saved:', filename);
+        return;
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr;
+  };
+
+  await wait(800);
+  await win.webContents.executeJavaScript(`(() => {
+    document.getElementById('mode-btn-agent').click();
+    document.getElementById('recipes-nav-btn').click();
+    return true;
+  })()`);
+  await wait(400);
+
+  // r1: Healthy replay (0 LLM calls)
+  await win.webContents.executeJavaScript(`(() => {
+    document.getElementById('recipe-drift-popup').checked = false;
+    document.getElementById('recipe-drift-rename').checked = false;
+    document.getElementById('btn-run-recipe-demo').click();
+    return true;
+  })()`);
+  await wait(5500);
+  await snap('r1_healthy_replay.png');
+
+  // r2: Drift rename -> rev 1 -> rev 2 patch diff (1 LLM call)
+  await win.webContents.executeJavaScript(`(() => {
+    document.getElementById('recipe-drift-popup').checked = false;
+    document.getElementById('recipe-drift-rename').checked = true;
+    document.getElementById('btn-run-recipe-demo').click();
+    return true;
+  })()`);
+  await wait(5500);
+  await snap('r2_drift_repaired_diff.png');
+
+  // r3: Close recipes, trigger calm HOL Guard modal with plain-English preview
+  await win.webContents.executeJavaScript(`(() => {
+    document.getElementById('recipes-close-btn').click();
+    const inp = document.getElementById('prompt-input');
+    inp.value = 'run dir in terminal';
+    document.getElementById('send-btn').click();
+    return true;
+  })()`);
+  await wait(600);
+  await snap('r3_hol_modal_clean.png');
+
+  fs.writeFileSync(path.join(outDir, 'console_errors.json'), JSON.stringify({ errors }, null, 2), 'utf-8');
+  console.log('[Recipe Evidence] Console errors count:', errors.length);
   await wait(200);
   app.exit(0);
 }

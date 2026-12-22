@@ -68,12 +68,17 @@
 | **v0.9.0-S3-GREEN** | `3655350` | Implemented mac/provider_relay.py and wired providerFallbackChain + dev-only simulate429Step2 toggle [GREEN]. | v0.9.0-RELEASE |
 | **v0.9.0-RELEASE** | `e545a9f` | Bumped mycelium_desktop/package.json to 0.9.0 and added tests/test_run_receipt_card.py. | v0.9.0-EVIDENCE |
 | **v0.9.0-EVIDENCE** | `local-tag-v0.9.0` | Verified 220/220 pytest (0 skipped), 20/20 mutations killed by assertion, 0 banned words, 0 private-data matches; fresh clone evidence saved to evidence/fresh_clone_v09.txt (SHA-256: F39E6DAD4F941CD0DAE4875D90BDB1EB54A6B63739F51F6DFFF4BF01B3652201). | v0.9.1-UI-FIX |
-| **v0.9.1-UI-FIX** | `16b4843` | Fixed live chat error handling (no silent daemon fallback), deduplicated /mesh table card, added workspace_resolver.js (Documents/MAC-Workspace when packaged), imported execFile in main.js, and applied calm neutral dark theme (#141416) with simplified header/sidebar/composer. | Complete |
+| **v0.9.1-UI-FIX** | `16b4843` | Fixed live chat error handling (no silent daemon fallback), deduplicated /mesh table card, added workspace_resolver.js (Documents/MAC-Workspace when packaged), imported execFile in main.js, and applied calm neutral dark theme (#141416) with simplified header/sidebar/composer. | OptionA-S1-RED |
+| **OptionA-S1-RED** | `5c892d8` | Added tests/test_recipe_engine.py testing semantic anchors, Chronotope pre-checks, out-of-band post-conditions, zero-LLM replay, and safety guard [RED]. | OptionA-S1-GREEN |
+| **OptionA-S1-GREEN** | `12c0fb9` | Implemented mac/recipe_engine.py with SQLite WAL checkpoints and single-step MemoryRepair [GREEN]. | OptionA-S2-RED |
+| **OptionA-S2-RED** | `d450db0` | Added demo_recipe_portal/server.py and tests/test_recipe_browser_e2e.py for real Playwright drift E2E tests [RED]. | OptionA-S2-GREEN |
+| **OptionA-S2-GREEN** | `e324b5d` | Implemented mac/recipe_browser_adapter.py using isolated Playwright Chrome/Chromium context with elementFromPoint hit-test [GREEN]. | OptionA-S3-UI |
+| **OptionA-S3-UI** | `pending` | Integrated Recipes Drift Lab modal in Electron UI, fixed 3 visual glitches (teaser offset, plain-English HOL Guard preview, calm modal palette), fixed WinError 32 store.close(), and captured 3 real PNG screenshots under mycelium_desktop/evidence_ui/recipes/ (0 console errors). | Complete |
 
 ---
 
 ## Active Status Summary
-- **Total Passing Tests**: 220 passed across 24 test files (0 failed, 0 skipped)
+- **Total Passing Tests**: 231 passed across 26 test files (0 failed, 0 skipped)
 - **Two-Pass Mutation Score**: 20/20 killed by assertion (Pass 1: 3/3, Pass 2: 20/20)
 - **Fresh Clone Evidence**: `evidence/fresh_clone_v09.txt` (SHA-256: `F39E6DAD4F941CD0DAE4875D90BDB1EB54A6B63739F51F6DFFF4BF01B3652201`)
 - **Banned Words Status**: Zero violations across .py, .md, .html, .js, and .css files

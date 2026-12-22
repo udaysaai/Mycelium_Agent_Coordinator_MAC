@@ -564,7 +564,7 @@
     document.body.classList.add(`theme-${theme}`);
     try {
       localStorage.setItem('mycelium_theme', theme);
-    } catch (e) {}
+    } catch (e) { }
 
     // 2. Performance Mode
     document.body.classList.toggle('low-perf-mode', Boolean(cfg.performanceMode));
@@ -644,7 +644,7 @@
         osc.start(now);
         osc.stop(now + 0.3);
       }
-    } catch (e) {}
+    } catch (e) { }
   }
 
   function showDesktopNotification(title, body) {
@@ -661,7 +661,7 @@
           });
         }
       }
-    } catch (e) {}
+    } catch (e) { }
   }
 
   function updateVerifiedIndicator(isVerified) {
@@ -682,7 +682,7 @@
     const pillId = normProv === 'claude' ? 'anthropic-validation-pill' : `${normProv}-validation-pill`;
     const pill = document.getElementById(pillId);
     const btn = document.querySelector(`.test-connection-btn[data-provider="${prov}"]`) ||
-                document.querySelector(`.validate-key-btn[data-provider="${prov}"]`);
+      document.querySelector(`.validate-key-btn[data-provider="${prov}"]`);
 
     let key = '';
     let model = '';
@@ -2692,7 +2692,7 @@
         if (formatted.trim().startsWith('{') || formatted.trim().startsWith('[')) {
           formatted = JSON.stringify(JSON.parse(formatted), null, 2);
         }
-      } catch (e) {}
+      } catch (e) { }
 
       card.innerHTML = `
         <div class="code-card-header">
@@ -2731,7 +2731,21 @@
     state.currentQuarantineId = data.quarantineId;
     el.modalIntent.textContent = data.intent;
     if (el.modalPlainImpact) {
-      el.modalPlainImpact.textContent = data.plainImpact || 'Requires Human-On-The-Loop authorization.';
+      let plain = data.plainImpact || '';
+      if (!plain || /requires human-on-the-loop/i.test(plain)) {
+        const cmdStr = String(data.exactCommand || (data.payload && data.payload.command) || '').trim();
+        const target = String(data.target || 'workspace_sandbox');
+        if (/^dir\b|^ls\b/i.test(cmdStr)) {
+          plain = `Lists files inside ${target} using the local shell.`;
+        } else if (data.toolName === 'write_workspace_file' || /write/i.test(data.intent || '')) {
+          plain = `Writes a file inside ${target}.`;
+        } else if (cmdStr) {
+          plain = `Runs shell command "${cmdStr}" inside ${target}.`;
+        } else {
+          plain = `Performs action "${data.intent || data.toolName || 'operation'}" inside ${target}.`;
+        }
+      }
+      el.modalPlainImpact.textContent = plain;
     }
     el.modalSafetyTier.textContent = data.tierLevel ? `${data.tierLevel} (${data.safetyTier})` : data.safetyTier;
     el.modalPrivilegeTier.textContent = data.privilegeTier;
@@ -3382,7 +3396,7 @@ function renderReconciliationExceptions(exceptions, summary, manifestSha) {
 function submitReconciliationReview(exceptionId, action, notes) {
   notes = notes || (action === 'ACCEPT' ? 'Accepted by operator' : 'Flagged for further audit');
   const runId = (currentReconciliationData && currentReconciliationData.summary) ? currentReconciliationData.summary.period_from : 'active_run';
-  
+
   if (window.electronAPI && window.electronAPI.invoke) {
     window.electronAPI.invoke('submit-reconciliation-review', {
       run_id: runId,
@@ -3716,7 +3730,7 @@ async function refreshMcpServersSidebar() {
     if (res && Array.isArray(res.servers)) {
       renderMcpServersSidebar(res.servers);
     }
-  } catch (_e) {}
+  } catch (_e) { }
 }
 
 function renderMcpImportStreamCard(res) {
@@ -3902,7 +3916,7 @@ window.__runAgentModePrompt = async function (text, ctx) {
           const scroller = document.getElementById('stream-scroll-area') || feed;
           if (scroller) scroller.scrollTop = scroller.scrollHeight;
         },
-        () => {}
+        () => { }
       );
       const scroller = document.getElementById('stream-scroll-area') || document.getElementById('stream-feed');
       if (scroller) scroller.scrollTop = scroller.scrollHeight;
@@ -4092,7 +4106,7 @@ document.addEventListener('DOMContentLoaded', () => {
         row.appendChild(delBtn);
         listEl.appendChild(row);
       });
-    } catch (_e) {}
+    } catch (_e) { }
   }
 
   async function loadSession(id) {
@@ -4174,10 +4188,101 @@ document.addEventListener('DOMContentLoaded', () => {
           const prev = btn.textContent;
           btn.textContent = 'Copied';
           setTimeout(() => { btn.textContent = prev; }, 1400);
-        } catch (_e) {}
+        } catch (_e) { }
       });
     }
 
     applyModeUI('chat');
   });
 })();
+
+/* ============================================================================
+ * Self-Healing Verified Recipes Modal Controller (Agent Mode)
+ * ============================================================================ */
+document.addEventListener('DOMContentLoaded', () => {
+  const navBtn = document.getElementById('recipes-nav-btn');
+  const backdrop = document.getElementById('recipes-modal-backdrop');
+  const closeBtn = document.getElementById('recipes-close-btn');
+  const runBtn = document.getElementById('btn-run-recipe-demo');
+  const popupChk = document.getElementById('recipe-drift-popup');
+  const renameChk = document.getElementById('recipe-drift-rename');
+  const stepsEl = document.getElementById('recipes-steps-list');
+  const diffEl = document.getElementById('recipes-diff-card');
+  const receiptEl = document.getElementById('recipes-receipt-card');
+
+  const openModal = () => {
+    if (!backdrop) return;
+    backdrop.classList.remove('hidden');
+    backdrop.style.display = 'flex';
+  };
+  const closeModal = () => {
+    if (!backdrop) return;
+    backdrop.classList.add('hidden');
+    backdrop.style.display = 'none';
+  };
+
+  if (navBtn) navBtn.addEventListener('click', openModal);
+  if (closeBtn) closeBtn.addEventListener('click', closeModal);
+
+  if (runBtn) {
+    runBtn.addEventListener('click', async () => {
+      if (!window.mycelium || typeof window.mycelium.runDemoRecipe !== 'function') return;
+      runBtn.disabled = true;
+      runBtn.textContent = 'Running...';
+      document.getElementById('rt-status').textContent = 'Running';
+      if (diffEl) diffEl.style.display = 'none';
+      if (receiptEl) receiptEl.style.display = 'none';
+
+      try {
+        const res = await window.mycelium.runDemoRecipe({
+          driftPopup: Boolean(popupChk && popupChk.checked),
+          driftRename: Boolean(renameChk && renameChk.checked),
+          repairEnabled: true
+        });
+        if (!res || !res.ok) {
+          document.getElementById('rt-status').textContent = 'Error';
+          if (receiptEl) {
+            receiptEl.style.display = 'block';
+            receiptEl.textContent = (res && res.error) || 'Recipe execution failed';
+          }
+          return;
+        }
+
+        const revNum = (res.recipe && res.recipe.revision) || 1;
+        document.getElementById('rt-llm-calls').textContent = String(res.llm_calls || 0);
+        document.getElementById('rt-revision').textContent = revNum > 1 ? `rev 1 → rev ${revNum}` : `rev ${revNum}`;
+        document.getElementById('rt-checkpoints').textContent = `${res.checkpoints_saved || 0} steps`;
+        document.getElementById('rt-status').textContent = res.status || 'UNKNOWN';
+
+        if (stepsEl && Array.isArray(res.steps_executed)) {
+          stepsEl.innerHTML = res.steps_executed.map((s, idx) => {
+            const dotClass =
+              s.status === 'VERIFIED' ? 'rs-verified' :
+              s.status === 'REPAIRED' ? 'rs-repaired' :
+              'rs-blocked';
+            return `<div class="recipe-step-row"><span class="rs-dot ${dotClass}"></span><span class="rs-name">${idx + 1}. ${_escText(s.name)}</span><span class="rs-status">${_escText(s.status)}${s.reason ? ' (' + _escText(s.reason) + ')' : ''}</span></div>`;
+          }).join('');
+        }
+
+        if (diffEl && Array.isArray(res.patch_diffs) && res.patch_diffs.length > 0) {
+          const d = res.patch_diffs[0];
+          diffEl.style.display = 'block';
+          diffEl.innerHTML = `<strong>Recipe Patch Diff (rev ${d.revision - 1} &rarr; rev ${d.revision})</strong><br>` +
+            `Step: <code>${_escText(d.step_id)}</code> · Reason: <code>${_escText(d.reason)}</code><br>` +
+            `Anchor: <code style="color:#fca5a5;">${_escText(d.before && d.before.css)}</code> &rarr; <code style="color:#3fb950;">${_escText(d.after && d.after.css)}</code>`;
+        }
+
+        if (receiptEl && res.final_proof && res.final_proof.kind === 'file_created_after') {
+          const fp = res.final_proof;
+          receiptEl.style.display = 'block';
+          receiptEl.innerHTML = `<strong>Verified File Receipt (file_created_after)</strong><br>` +
+            `Path: <code>${_escText(fp.path)}</code><br>` +
+            `Size: <strong>${_escText(fp.size_bytes)} bytes</strong> · SHA-256: <code>${_escText(String(fp.sha256 || '').slice(0, 24))}...</code>`;
+        }
+      } finally {
+        runBtn.disabled = false;
+        runBtn.textContent = 'Run Recipe';
+      }
+    });
+  }
+});

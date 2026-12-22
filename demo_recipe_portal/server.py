@@ -54,7 +54,7 @@ def _build_portal_html(drift_popup: bool, drift_rename: bool) -> str:
     nav a, button {{ background:#1f1f23; color:#ececef; border:1px solid #2a2a2f; border-radius:6px; padding:8px 14px; cursor:pointer; text-decoration:none; margin-right:8px; }}
     button.primary {{ background:#e4e4e7; color:#141416; border-color:#e4e4e7; font-weight:600; }}
     .card {{ background:#19191c; border:1px solid #2a2a2f; border-radius:10px; padding:18px; margin-top:16px; max-width:680px; }}
-    table {{ width:100%; border-collapse:collapse; margin-top:10px; font-size:13px; }}
+    table {{ min-width:480px; border-collapse:collapse; margin-top:10px; font-size:13px; }}
     th, td {{ border-bottom:1px solid #2a2a2f; padding:8px; text-align:left; }}
   </style>
 </head>
