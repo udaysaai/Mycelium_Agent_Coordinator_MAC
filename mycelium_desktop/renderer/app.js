@@ -3840,11 +3840,12 @@ window.__runAgentModePrompt = async function (text, ctx) {
     if (ctx && typeof ctx.setExecutionActive === 'function') ctx.setExecutionActive(false);
 
     if (!res || !res.ok) {
-      if (logEl) {
+      if (logEl && statusCard.dataset.errorShown !== '1') {
         const errLine = document.createElement('div');
         errLine.style.color = '#fca5a5';
-        errLine.textContent = 'Error: ' + ((res && res.error) || 'Live browser run failed');
+        errLine.textContent = '[Error] ' + ((res && res.error) || 'Live browser run failed');
         logEl.appendChild(errLine);
+        statusCard.dataset.errorShown = '1';
       }
       return true;
     }
@@ -4270,14 +4271,30 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!activeLog || !ev) return;
       const line = document.createElement('div');
       if (ev.type === 'agent_step') {
-        line.textContent = `[Step ${ev.step}] ${ev.action}${ev.label ? ' "' + ev.label + '"' : ''}${ev.url ? ' @ ' + ev.url : ''}${ev.latencyMs ? ' (' + ev.latencyMs + 'ms)' : ''}`;
+        let timing = '';
+        if (typeof ev.llmMs === 'number' || typeof ev.browserMs === 'number') {
+          timing = ` (llm=${ev.llmMs || 0}ms, browser=${ev.browserMs || 0}ms)`;
+        } else if (ev.latencyMs) {
+          timing = ` (${ev.latencyMs}ms)`;
+        }
+        line.textContent = `[Step ${ev.step}] ${ev.action}${ev.label ? ' "' + ev.label + '"' : ''}${ev.url ? ' @ ' + ev.url : ''}${timing}`;
+      } else if (ev.type === 'agent_relay') {
+        line.style.color = '#fde68a';
+        line.textContent = ev.message || `[Relay] ${ev.from_provider || ''} -> ${ev.to_provider || ''} (Step ${ev.step || 0})`;
       } else if (ev.type === 'agent_file_saved') {
         line.style.color = '#3fb950';
-        line.textContent = `[Step ${ev.step}] Verified file written: ${ev.filename} (${ev.size_bytes} bytes, sha256=${String(ev.sha256 || '').slice(0, 12)})`;
+        let timing = '';
+        if (typeof ev.llmMs === 'number' || typeof ev.browserMs === 'number') {
+          timing = ` (llm=${ev.llmMs || 0}ms, browser=${ev.browserMs || 0}ms)`;
+        }
+        line.textContent = `[Step ${ev.step}] Verified file written: ${ev.filename} (${ev.size_bytes} bytes, sha256=${String(ev.sha256 || '').slice(0, 12)})${timing}`;
       } else if (ev.type === 'agent_ask_human') {
         line.style.color = '#fde68a';
         line.textContent = `[Human Input Needed] ${ev.reason} (${ev.url || ''})`;
       } else if (ev.type === 'agent_error') {
+        const card = activeLog.closest('.mcp-import-card');
+        if (card && card.dataset.errorShown === '1') return;
+        if (card) card.dataset.errorShown = '1';
         line.style.color = '#fca5a5';
         line.textContent = `[Error] ${ev.error}`;
       } else {

@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import sys
 import time
 import urllib.error
@@ -29,6 +30,90 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+
+TRANSIENT_HTTP_CODES = {429, 500, 502, 503, 504, 529}
+
+
+class ProviderCallError(RuntimeError):
+    """Structured LLM provider error with clean human message."""
+
+    def __init__(self, provider: str, status_code: Optional[int], message: str, transient: bool = False):
+        self.provider = provider
+        self.status_code = status_code
+        self.clean_message = message
+        self.transient = transient
+        super().__init__(message)
+
+
+def format_provider_error(provider: str, status_code: Optional[int], raw_detail: str) -> str:
+    """Extract a concise single-line human error message from provider error bodies."""
+    prov = (provider or "llm").lower().strip()
+    detail_str = str(raw_detail or "").strip()
+    extracted = ""
+
+    if detail_str:
+        # Try direct JSON parse, or locate embedded JSON object
+        candidate = detail_str
+        if not (candidate.startswith("{") and candidate.endswith("}")):
+            m = re.search(r"\{[\s\S]*\}", candidate)
+            if m:
+                candidate = m.group(0)
+        try:
+            parsed = json.loads(candidate)
+            if isinstance(parsed, dict):
+                err = parsed.get("error")
+                if isinstance(err, dict):
+                    extracted = str(err.get("message") or err.get("status") or "")
+                elif isinstance(err, str):
+                    extracted = err
+                if not extracted:
+                    for key in ("message", "detail", "reason"):
+                        val = parsed.get(key)
+                        if isinstance(val, str) and val.strip():
+                            extracted = val
+                            break
+        except Exception:
+            pass
+
+    msg = re.sub(r"\s+", " ", (extracted or detail_str)).strip()
+    if len(msg) > 220:
+        msg = msg[:217] + "..."
+
+    if status_code is not None:
+        return f"{prov} HTTP {status_code}: {msg}" if msg else f"{prov} HTTP {status_code}"
+    return f"{prov}: {msg}" if msg else f"{prov}: request failed"
+
+
+def is_transient_error(exc: Exception) -> bool:
+    """Return True for retryable rate-limit, overload, 5xx, or timeout errors."""
+    if isinstance(exc, ProviderCallError):
+        return bool(exc.transient)
+    if isinstance(exc, (TimeoutError, socket.timeout, urllib.error.URLError)):
+        return True
+    txt = str(exc)
+    if re.search(r"\bHTTP\s+(429|500|502|503|504|529)\b", txt, re.IGNORECASE):
+        return True
+    if re.search(r"\b(timed?\s*out|rate\s*limit|overloaded|high demand|temporarily unavailable)\b", txt, re.IGNORECASE):
+        return True
+    return False
+
+
+def format_snapshot_elements(elements: List[Dict[str, Any]]) -> str:
+    """Format captured DOM elements with compact resolved href URLs."""
+    lines: List[str] = []
+    for e in elements:
+        ref = e.get("ref")
+        tag = e.get("tag", "el")
+        label = str(e.get("label") or "").strip()
+        href = str(e.get("href") or "").strip()
+        if label:
+            line = f'[{ref}] {tag} "{label}"'
+        else:
+            line = f"[{ref}] {tag}"
+        if href:
+            line += f" -> {href}"
+        lines.append(line)
+    return "\n".join(lines)
 
 MUTATING_LABEL_RE = re.compile(
     r"\b(submit|send|post|delete|remove|buy|purchase|pay|checkout|publish|confirm|login|sign\s*in|transfer|destroy)\b",
@@ -117,8 +202,20 @@ def call_real_llm(
             with urllib.request.urlopen(req, timeout=timeout_s) as resp:
                 return json.loads(resp.read().decode("utf-8", errors="replace"))
         except urllib.error.HTTPError as e:
-            detail = e.read().decode("utf-8", errors="replace")[:300]
-            raise RuntimeError(f"{prov} HTTP {e.code}: {detail}") from e
+            raw_body = e.read().decode("utf-8", errors="replace")
+            clean = format_provider_error(prov, e.code, raw_body)
+            raise ProviderCallError(
+                provider=prov,
+                status_code=e.code,
+                message=clean,
+                transient=e.code in TRANSIENT_HTTP_CODES,
+            ) from e
+        except (TimeoutError, socket.timeout) as e:
+            clean = format_provider_error(prov, None, f"request timed out after {timeout_s}s")
+            raise ProviderCallError(provider=prov, status_code=None, message=clean, transient=True) from e
+        except urllib.error.URLError as e:
+            clean = format_provider_error(prov, None, str(e.reason))
+            raise ProviderCallError(provider=prov, status_code=None, message=clean, transient=True) from e
 
     if prov == "groq":
         if not api_key:
@@ -211,8 +308,82 @@ def call_real_llm(
     raise RuntimeError(f"Unsupported LLM provider: {provider}")
 
 
+def call_llm_with_retry_and_fallback(
+    provider_chain: List[Dict[str, str]],
+    messages: List[Dict[str, str]],
+    llm_fn: Callable[..., tuple[str, int]] = call_real_llm,
+    retry_delays: tuple[float, ...] = (1.5, 3.0),
+    sleep_fn: Callable[[float], None] = time.sleep,
+    emit_fn: Optional[Callable[[str, Dict[str, Any]], None]] = emit_event,
+    step_num: int = 0,
+) -> tuple[str, int, Dict[str, str], List[Dict[str, Any]]]:
+    """
+    Call LLM with short backoff retries on transient errors, then relay across
+    remaining configured providers without losing browser tab or step history.
+    Returns (response_text, tokens, active_provider_entry, relay_events).
+    """
+    if not provider_chain:
+        raise ProviderCallError("llm", None, "No LLM provider configured.", transient=False)
+
+    relay_events: List[Dict[str, Any]] = []
+    last_exc: Optional[Exception] = None
+
+    for idx, entry in enumerate(provider_chain):
+        prov = str(entry.get("provider") or "groq").lower().strip()
+        model = str(entry.get("model") or "")
+        api_key = str(entry.get("api_key") or "")
+        base_url = str(entry.get("base_url") or "")
+
+        # Skip keyless non-local providers only if there are other entries to try
+        if prov != "ollama" and not api_key and len(provider_chain) > 1:
+            continue
+
+        max_attempts = 1 + len(retry_delays)
+        for attempt in range(max_attempts):
+            try:
+                text, tokens = llm_fn(
+                    provider=prov,
+                    model=model,
+                    api_key=api_key,
+                    messages=messages,
+                    base_url=base_url,
+                )
+                return text, tokens, entry, relay_events
+            except Exception as exc:
+                last_exc = exc
+                transient = is_transient_error(exc)
+                status_code = exc.status_code if isinstance(exc, ProviderCallError) else None
+                reason_tag = f"{prov} HTTP {status_code}" if status_code else f"{prov} error"
+
+                if transient and attempt < len(retry_delays):
+                    delay = retry_delays[attempt]
+                    msg = f"[Retry] {reason_tag} -> retrying in {delay:.1f}s (attempt {attempt + 2}/{max_attempts}, same tab, Step {step_num})"
+                    ev = {"step": step_num, "kind": "retry", "from_provider": prov, "status_code": status_code, "delay_s": delay, "message": msg}
+                    relay_events.append(ev)
+                    if emit_fn:
+                        emit_fn("agent_relay", ev)
+                    sleep_fn(delay)
+                    continue
+
+                if transient and idx + 1 < len(provider_chain):
+                    nxt = provider_chain[idx + 1]
+                    nxt_prov = str(nxt.get("provider") or "").lower().strip()
+                    msg = f"[Relay] {reason_tag} -> switching to {nxt_prov} (same tab, Step {step_num})"
+                    ev = {"step": step_num, "kind": "relay", "from_provider": prov, "to_provider": nxt_prov, "status_code": status_code, "message": msg}
+                    relay_events.append(ev)
+                    if emit_fn:
+                        emit_fn("agent_relay", ev)
+                    break
+
+                raise exc
+
+    if last_exc:
+        raise last_exc
+    raise ProviderCallError("llm", None, "All configured LLM providers failed.", transient=False)
+
+
 SYSTEM_PROMPT = """You are a real live browser + workspace agent controlling Google Chrome via numbered DOM references.
-On each turn you receive: user goal, step history, current URL, page title, numbered interactive elements [1]..[N], and a concise text excerpt.
+On each turn you receive: user goal, step history, current URL, page title, numbered interactive elements [1]..[N] (including resolved href URLs for links), and a concise text excerpt.
 Reply with STRICT JSON ONLY (one action object per turn, no prose outside JSON):
 - {"action": "goto", "url": "https://..."}
 - {"action": "click", "ref": 12, "reason": "..."}
@@ -224,6 +395,7 @@ Reply with STRICT JSON ONLY (one action object per turn, no prose outside JSON):
 
 Rules:
 - Use ONLY real data visible on the page snapshot. Never invent facts, prices, links, or titles.
+- If all requested items/links are already visible in the current snapshot, immediately call "extract_and_save" instead of scrolling unnecessarily.
 - When the goal asks to save data to a file, call "extract_and_save" with real extracted content BEFORE calling "done".
 - If a login, OTP, or CAPTCHA blocks progress, call "ask_human".
 """
@@ -244,6 +416,8 @@ class LiveBrowserAgent:
         step_timeout_ms: int = 12000,
         approval_fn: Optional[Callable[[str, str], bool]] = None,
         human_resume_fn: Optional[Callable[[str], None]] = None,
+        fallback_chain: Optional[List[Dict[str, str]]] = None,
+        retry_delays: tuple[float, ...] = (1.5, 3.0),
     ):
         self.workspace_dir = Path(workspace_dir).resolve()
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
@@ -256,9 +430,27 @@ class LiveBrowserAgent:
         self.step_timeout_ms = step_timeout_ms
         self.approval_fn = approval_fn
         self.human_resume_fn = human_resume_fn
+        self.retry_delays = retry_delays
+        self.provider_chain: List[Dict[str, str]] = [
+            {"provider": provider, "model": model, "api_key": api_key, "base_url": base_url}
+        ]
+        if fallback_chain:
+            for item in fallback_chain:
+                p = str(item.get("provider") or "").lower().strip()
+                if not p:
+                    continue
+                if any(existing["provider"].lower() == p for existing in self.provider_chain):
+                    continue
+                self.provider_chain.append({
+                    "provider": p,
+                    "model": str(item.get("model") or ""),
+                    "api_key": str(item.get("api_key") or ""),
+                    "base_url": str(item.get("base_url") or ""),
+                })
         self._aborted = False
         self.recorded_steps: List[Dict[str, Any]] = []
         self.saved_files: List[Dict[str, Any]] = []
+        self.relay_events: List[Dict[str, Any]] = []
 
     def abort(self) -> None:
         self._aborted = True
@@ -268,14 +460,12 @@ class LiveBrowserAgent:
             """() => {
                 const selector = 'a[href], button, input, textarea, select, [role="button"]';
                 const nodes = Array.from(document.querySelectorAll(selector));
-                const elements = [];
-                let ref = 1;
+                const scored = [];
                 for (const el of nodes) {
                     const rect = el.getBoundingClientRect();
                     if (rect.width < 2 || rect.height < 2) continue;
                     const style = window.getComputedStyle(el);
                     if (style.visibility === 'hidden' || style.display === 'none') continue;
-                    el.setAttribute('data-mac-ref', String(ref));
                     const label = (
                         el.innerText ||
                         el.getAttribute('aria-label') ||
@@ -283,22 +473,50 @@ class LiveBrowserAgent:
                         el.getAttribute('title') ||
                         el.getAttribute('value') ||
                         ''
-                    ).replace(/\\s+/g, ' ').trim().slice(0, 80);
-                    const href = el.tagName === 'A' ? (el.getAttribute('href') || '').slice(0, 120) : '';
+                    ).replace(/\\s+/g, ' ').trim().slice(0, 100);
+                    let href = '';
+                    if (el.tagName === 'A') {
+                        try {
+                            href = (el.href || new URL(el.getAttribute('href') || '', window.location.href).href || '').slice(0, 180);
+                        } catch (_e) {
+                            href = (el.getAttribute('href') || '').slice(0, 180);
+                        }
+                    }
+                    // Prioritize main content links/inputs over tiny nav/footer chrome
+                    let score = 0;
+                    if (el.closest('main, article, [role="main"], .athing, .titleline')) score += 40;
+                    if (el.closest('footer')) score -= 25;
+                    if (el.closest('nav')) score -= 10;
+                    if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'BUTTON') score += 20;
+                    if (label.length >= 20) score += 20;
+                    else if (label.length >= 8) score += 10;
+                    if (href && /^https?:\\/\\//i.test(href) && !href.startsWith(window.location.origin + '/vote')) score += 10;
+                    if (rect.top >= 0 && rect.top <= window.innerHeight * 2) score += 5;
+                    scored.push({ el, score, label, href, tag: el.tagName.toLowerCase(), role: el.getAttribute('role') || el.tagName.toLowerCase() });
+                }
+                // Sort by score descending while preserving DOM order for ties
+                const selected = scored
+                    .map((item, idx) => ({ ...item, idx }))
+                    .sort((a, b) => (b.score - a.score) || (a.idx - b.idx))
+                    .slice(0, 80)
+                    .sort((a, b) => a.idx - b.idx);
+                const elements = [];
+                let ref = 1;
+                for (const item of selected) {
+                    item.el.setAttribute('data-mac-ref', String(ref));
                     elements.push({
                         ref,
-                        tag: el.tagName.toLowerCase(),
-                        role: el.getAttribute('role') || el.tagName.toLowerCase(),
-                        label,
-                        href
+                        tag: item.tag,
+                        role: item.role,
+                        label: item.label,
+                        href: item.href
                     });
                     ref++;
-                    if (elements.length >= 60) break;
                 }
                 const textExcerpt = (document.body ? document.body.innerText : '')
                     .replace(/\\n{3,}/g, '\\n\\n')
                     .trim()
-                    .slice(0, 2600);
+                    .slice(0, 4000);
                 return {
                     url: window.location.href,
                     title: document.title || '',
@@ -351,19 +569,20 @@ class LiveBrowserAgent:
             page.set_default_timeout(self.step_timeout_ms)
 
             try:
+                t_nav = time.time()
                 page.goto(target_url, wait_until="domcontentloaded")
-                emit_event("agent_step", {"step": 0, "action": "goto", "url": page.url, "title": page.title()})
+                nav_ms = int((time.time() - t_nav) * 1000)
+                emit_event("agent_step", {"step": 0, "action": "goto", "url": page.url, "title": page.title(), "browserMs": nav_ms, "llmMs": 0, "latencyMs": nav_ms})
 
                 for step_num in range(1, self.max_steps + 1):
                     if self._aborted:
                         emit_event("agent_aborted", {"step": step_num})
                         return {"ok": False, "status": "ABORTED", "steps": step_num - 1, "total_tokens": total_tokens, "saved_files": self.saved_files}
 
+                    t_snap = time.time()
                     snapshot = self._capture_snapshot(page)
-                    elem_lines = "\n".join(
-                        f"[{e['ref']}] <{e['tag']}> {e['label']}{(' -> ' + e['href']) if e['href'] else ''}"
-                        for e in snapshot["elements"]
-                    )
+                    snap_ms = int((time.time() - t_snap) * 1000)
+                    elem_lines = format_snapshot_elements(snapshot["elements"])
                     user_prompt = (
                         f"GOAL: {goal}\n"
                         f"WORKSPACE: {self.workspace_dir}\n"
@@ -374,22 +593,33 @@ class LiveBrowserAgent:
                         f"VISIBLE TEXT EXCERPT:\n{snapshot['textExcerpt']}\n"
                     )
 
+                    # Rotate active chain so the last working provider stays first
                     t_llm = time.time()
-                    raw_reply, tok = call_real_llm(
-                        provider=self.provider,
-                        model=self.model,
-                        api_key=self.api_key,
-                        base_url=self.base_url,
+                    raw_reply, tok, active_entry, step_relays = call_llm_with_retry_and_fallback(
+                        provider_chain=self.provider_chain,
                         messages=[
                             {"role": "system", "content": SYSTEM_PROMPT},
                             {"role": "user", "content": user_prompt},
                         ],
+                        retry_delays=self.retry_delays,
+                        emit_fn=emit_event,
+                        step_num=step_num,
                     )
                     llm_ms = int((time.time() - t_llm) * 1000)
+                    self.relay_events.extend(step_relays)
+                    if active_entry["provider"] != self.provider:
+                        self.provider = active_entry["provider"]
+                        self.model = active_entry.get("model", "")
+                        self.api_key = active_entry.get("api_key", "")
+                        self.base_url = active_entry.get("base_url", "")
+                        self.provider_chain = [active_entry] + [
+                            e for e in self.provider_chain if e["provider"] != active_entry["provider"]
+                        ]
                     total_tokens += tok
 
                     action_obj = parse_llm_action_json(raw_reply)
                     act = str(action_obj.get("action") or "").lower().strip()
+                    t_act = time.time()
 
                     if act == "goto":
                         dest = str(action_obj.get("url") or "").strip()
@@ -397,16 +627,18 @@ class LiveBrowserAgent:
                             history.append(f"Step {step_num}: rejected invalid goto URL '{dest}'")
                             continue
                         page.goto(dest, wait_until="domcontentloaded")
+                        browser_ms = snap_ms + int((time.time() - t_act) * 1000)
                         history.append(f"Step {step_num}: goto {dest}")
-                        emit_event("agent_step", {"step": step_num, "action": "goto", "url": page.url, "tokens": tok, "latencyMs": llm_ms})
+                        emit_event("agent_step", {"step": step_num, "action": "goto", "url": page.url, "tokens": tok, "llmMs": llm_ms, "browserMs": browser_ms, "latencyMs": llm_ms + browser_ms})
                         self.recorded_steps.append({"action_type": "navigate", "url": dest})
 
                     elif act == "click":
                         ref = int(action_obj.get("ref", -1))
                         chk = self._precheck_ref_unblocked(page, ref)
                         if not chk.get("ok"):
+                            browser_ms = snap_ms + int((time.time() - t_act) * 1000)
                             history.append(f"Step {step_num}: click [{ref}] blocked ({chk.get('reason')})")
-                            emit_event("agent_step", {"step": step_num, "action": "click_blocked", "ref": ref, "reason": chk.get("reason"), "url": page.url})
+                            emit_event("agent_step", {"step": step_num, "action": "click_blocked", "ref": ref, "reason": chk.get("reason"), "url": page.url, "llmMs": llm_ms, "browserMs": browser_ms, "latencyMs": llm_ms + browser_ms})
                             continue
                         label = str(chk.get("label") or "")
                         if MUTATING_LABEL_RE.search(label) and self.approval_fn is not None:
@@ -416,8 +648,9 @@ class LiveBrowserAgent:
                                 continue
                         page.locator(f'[data-mac-ref="{ref}"]').first.click()
                         page.wait_for_timeout(500)
+                        browser_ms = snap_ms + int((time.time() - t_act) * 1000)
                         history.append(f"Step {step_num}: clicked [{ref}] '{label}' -> {page.url}")
-                        emit_event("agent_step", {"step": step_num, "action": "click", "ref": ref, "label": label, "url": page.url, "tokens": tok, "latencyMs": llm_ms})
+                        emit_event("agent_step", {"step": step_num, "action": "click", "ref": ref, "label": label, "url": page.url, "tokens": tok, "llmMs": llm_ms, "browserMs": browser_ms, "latencyMs": llm_ms + browser_ms})
                         self.recorded_steps.append({"action_type": "click", "css": chk.get("css", ""), "label": label, "url": page.url})
 
                     elif act == "type":
@@ -433,16 +666,18 @@ class LiveBrowserAgent:
                         if submit:
                             loc.press("Enter")
                             page.wait_for_timeout(600)
+                        browser_ms = snap_ms + int((time.time() - t_act) * 1000)
                         history.append(f"Step {step_num}: typed into [{ref}] (submit={submit})")
-                        emit_event("agent_step", {"step": step_num, "action": "type", "ref": ref, "submit": submit, "url": page.url, "tokens": tok, "latencyMs": llm_ms})
+                        emit_event("agent_step", {"step": step_num, "action": "type", "ref": ref, "submit": submit, "url": page.url, "tokens": tok, "llmMs": llm_ms, "browserMs": browser_ms, "latencyMs": llm_ms + browser_ms})
 
                     elif act == "scroll":
                         direction = str(action_obj.get("direction") or "down").lower()
                         delta = -600 if direction == "up" else 600
                         page.mouse.wheel(0, delta)
                         page.wait_for_timeout(300)
+                        browser_ms = snap_ms + int((time.time() - t_act) * 1000)
                         history.append(f"Step {step_num}: scrolled {direction}")
-                        emit_event("agent_step", {"step": step_num, "action": "scroll", "direction": direction, "url": page.url, "tokens": tok, "latencyMs": llm_ms})
+                        emit_event("agent_step", {"step": step_num, "action": "scroll", "direction": direction, "url": page.url, "tokens": tok, "llmMs": llm_ms, "browserMs": browser_ms, "latencyMs": llm_ms + browser_ms})
 
                     elif act == "extract_and_save":
                         safe_name = sanitize_workspace_filename(str(action_obj.get("filename") or "result.md"))
@@ -453,6 +688,7 @@ class LiveBrowserAgent:
                         out_path.write_text(content, encoding="utf-8")
                         stat = out_path.stat()
                         digest = sha256_file(out_path)
+                        browser_ms = snap_ms + int((time.time() - t_act) * 1000)
                         proof = {
                             "path": str(out_path),
                             "filename": safe_name,
@@ -462,7 +698,7 @@ class LiveBrowserAgent:
                         }
                         self.saved_files.append(proof)
                         history.append(f"Step {step_num}: saved {safe_name} ({stat.st_size} bytes, sha256={digest[:12]})")
-                        emit_event("agent_file_saved", {"step": step_num, **proof, "preview": content[:400], "tokens": tok, "latencyMs": llm_ms})
+                        emit_event("agent_file_saved", {"step": step_num, **proof, "preview": content[:400], "tokens": tok, "llmMs": llm_ms, "browserMs": browser_ms, "latencyMs": llm_ms + browser_ms})
 
                     elif act == "ask_human":
                         reason = str(action_obj.get("reason") or "Manual login or verification needed in Chrome window.")
@@ -519,6 +755,15 @@ def _main_cli() -> None:
     args = parser.parse_args()
 
     api_key = os.environ.get("MAC_AGENT_API_KEY", "")
+    fallback_chain: List[Dict[str, str]] = []
+    raw_chain = os.environ.get("MAC_AGENT_FALLBACK_CHAIN", "").strip()
+    if raw_chain:
+        try:
+            parsed = json.loads(raw_chain)
+            if isinstance(parsed, list):
+                fallback_chain = [item for item in parsed if isinstance(item, dict)]
+        except Exception:
+            fallback_chain = []
     agent = LiveBrowserAgent(
         workspace_dir=Path(args.workspace),
         provider=args.provider,
@@ -527,13 +772,15 @@ def _main_cli() -> None:
         base_url=args.base_url,
         headless=args.headless,
         max_steps=args.max_steps,
+        fallback_chain=fallback_chain,
     )
     try:
         res = agent.run(goal=args.goal, start_url=args.start_url or None)
         if not res.get("ok"):
             sys.exit(1)
     except Exception as exc:
-        emit_event("agent_error", {"error": str(exc)})
+        clean_err = exc.clean_message if isinstance(exc, ProviderCallError) else format_provider_error(args.provider, None, str(exc))
+        emit_event("agent_error", {"error": clean_err})
         sys.exit(1)
 
 

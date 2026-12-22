@@ -1823,6 +1823,27 @@ ipcMain.handle('agent:run-live-browser', async (_event, payload) => {
   const apiKey = keyMap[normProv] || '';
   const model = modelMap[normProv] || '';
   const baseUrl = baseUrlMap[normProv] || '';
+
+  // Build ordered fallback chain with configured keys so 429/503 relays keep the same open Chrome tab
+  const chainRaw = Array.isArray(cfg.providerFallbackChain)
+    ? cfg.providerFallbackChain
+    : String(cfg.providerFallbackChain || 'groq, gemini, openai, ollama').split(',');
+  const fallbackChain = [];
+  for (const rawItem of chainRaw) {
+    let p = String(rawItem || '').trim().toLowerCase();
+    if (p === 'anthropic') p = 'claude';
+    if (!p || p === normProv) continue;
+    if (fallbackChain.some((entry) => entry.provider === p)) continue;
+    const pKey = keyMap[p] || '';
+    if (p !== 'ollama' && !pKey) continue;
+    fallbackChain.push({
+      provider: p,
+      model: modelMap[p] || '',
+      api_key: pKey,
+      base_url: baseUrlMap[p] || ''
+    });
+  }
+
   const workspace = getEffectiveWorkspacePath();
   const goal = String(payload?.goal || '').trim();
   const showChrome = payload?.showChrome !== false;
@@ -1848,7 +1869,12 @@ ipcMain.handle('agent:run-live-browser', async (_event, payload) => {
     ];
 
     const proc = spawn(pythonCmd, cliArgs, {
-      env: { ...process.env, PYTHONUNBUFFERED: '1', MAC_AGENT_API_KEY: apiKey }
+      env: {
+        ...process.env,
+        PYTHONUNBUFFERED: '1',
+        MAC_AGENT_API_KEY: apiKey,
+        MAC_AGENT_FALLBACK_CHAIN: JSON.stringify(fallbackChain)
+      }
     });
     activeLiveAgentProc = proc;
 
