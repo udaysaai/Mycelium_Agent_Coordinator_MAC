@@ -1778,81 +1778,144 @@ ipcMain.handle('agent:run-relay', async (_event, payload) => {
   };
 });
 
-// Self-Healing Verified Recipe Runner IPC (real Playwright + Drift Lab portal)
-ipcMain.handle('recipe:run-demo', async (_event, payload) => {
+// Real Live Browser + Workspace Agent Process (mac/live_browser_agent.py)
+let activeLiveAgentProc = null;
+
+function getRecipesDir() {
+  let base = CONFIG_DIR;
+  try {
+    if (app && typeof app.getPath === 'function') base = app.getPath('userData');
+  } catch (_e) {}
+  const dir = path.join(base, 'recipes');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+ipcMain.handle('agent:run-live-browser', async (_event, payload) => {
   const rootDir = path.resolve(__dirname, '..');
   const pythonCmd = resolvePythonCommand() || (process.platform === 'win32' ? 'python' : 'python3');
   const isPyLauncher = path.basename(pythonCmd).toLowerCase().startsWith('py');
+  const cfg = getStoredConfig();
+  const prov = String(cfg.provider || 'groq').toLowerCase();
+  const normProv = prov === 'anthropic' ? 'claude' : prov;
+
+  const keyMap = {
+    groq: cfg.groqApiKey || '',
+    gemini: cfg.geminiApiKey || '',
+    openai: cfg.openaiApiKey || '',
+    claude: cfg.anthropicApiKey || '',
+    custom: cfg.customApiKey || '',
+    ollama: ''
+  };
+  const modelMap = {
+    groq: cfg.groqModel || '',
+    gemini: cfg.geminiModel || '',
+    openai: cfg.openaiModel || '',
+    claude: cfg.anthropicModel || '',
+    custom: cfg.customModel || '',
+    ollama: cfg.ollamaModel || 'llama3.2'
+  };
+  const baseUrlMap = {
+    ollama: cfg.ollamaEndpoint || 'http://localhost:11434',
+    custom: cfg.customBaseUrl || 'https://openrouter.ai/api/v1'
+  };
+
+  const apiKey = keyMap[normProv] || '';
+  const model = modelMap[normProv] || '';
+  const baseUrl = baseUrlMap[normProv] || '';
+  const workspace = getEffectiveWorkspacePath();
+  const goal = String(payload?.goal || '').trim();
+  const showChrome = payload?.showChrome !== false;
+  const maxSteps = Number(payload?.maxSteps || 15);
+
+  if (activeLiveAgentProc) {
+    try { activeLiveAgentProc.kill(); } catch (_e) {}
+    activeLiveAgentProc = null;
+  }
 
   return new Promise((resolve) => {
-    const reqJson = JSON.stringify({
-      drift_popup: Boolean(payload?.driftPopup),
-      drift_rename: Boolean(payload?.driftRename),
-      repair_enabled: payload?.repairEnabled !== false
+    const scriptPath = path.join(rootDir, 'mac', 'live_browser_agent.py');
+    const cliArgs = [
+      ...(isPyLauncher ? ['-3'] : []),
+      scriptPath,
+      '--goal', goal,
+      '--workspace', workspace,
+      '--provider', normProv,
+      '--model', model,
+      '--base-url', baseUrl,
+      '--max-steps', String(maxSteps),
+      ...(showChrome ? [] : ['--headless'])
+    ];
+
+    const proc = spawn(pythonCmd, cliArgs, {
+      env: { ...process.env, PYTHONUNBUFFERED: '1', MAC_AGENT_API_KEY: apiKey }
+    });
+    activeLiveAgentProc = proc;
+
+    let lastDone = null;
+    let lastError = null;
+    let stderrBuf = '';
+
+    const rl = readline.createInterface({ input: proc.stdout });
+    rl.on('line', (line) => {
+      try {
+        const ev = JSON.parse(line);
+        if (ev.type === 'agent_done') lastDone = ev;
+        if (ev.type === 'agent_error') lastError = ev.error;
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('live-agent-event', ev);
+        }
+      } catch (_e) {}
     });
 
-    const pyScript = [
-      'import sys, json, tempfile',
-      'from pathlib import Path',
-      `root = Path(${JSON.stringify(rootDir)})`,
-      'sys.path.insert(0, str(root))',
-      'sys.path.insert(0, str(root / "mac"))',
-      'from demo_recipe_portal.server import DriftLabServer',
-      'from state_store import StateStore',
-      'from recipe_engine import PostCondition, PreCheck, Recipe, RecipeEngine, RecipeStep, SemanticAnchor',
-      'from recipe_browser_adapter import PlaywrightRecipeAdapter',
-      `req = json.loads(${JSON.stringify(reqJson)})`,
-      'with tempfile.TemporaryDirectory() as td:',
-      '    tp = Path(td)',
-      '    out_dir = tp / "output"',
-      '    srv = DriftLabServer(output_dir=out_dir)',
-      '    base_url = srv.start()',
-      '    try:',
-      '        qs = []',
-      '        if req["drift_popup"]: qs.append("drift_popup=1")',
-      '        if req["drift_rename"]: qs.append("drift_rename=1")',
-      '        url = base_url + ("/?" + "&".join(qs) if qs else "")',
-      '        store = StateStore(db_path=tp / "rcp.db")',
-      '        export_path = str(out_dir / "portal_export.csv")',
-      '        recipe = Recipe(',
-      '            recipe_id="rcp_portal_ui",',
-      '            name="Portal CSV Export",',
-      '            allowed_origin=base_url,',
-      '            steps=[',
-      '                RecipeStep(step_id="step_1_records", name="Open Records", action_type="click", semantic_anchor=SemanticAnchor(role="button", name="Records", css="#nav-records", fallback_text="Records"), pre_check=PreCheck(url_prefix=base_url), post_condition=PostCondition(kind="dom_text_contains", expected="Records Table"), tier="T0"),',
-      '                RecipeStep(step_id="step_2_filter", name="Apply Filter", action_type="click", semantic_anchor=SemanticAnchor(role="button", name="Apply Filter", css="#btn-filter", fallback_text="Apply Filter"), pre_check=PreCheck(url_prefix=base_url), post_condition=PostCondition(kind="element_absent", expected="#filter-pending"), tier="T1"),',
-      '                RecipeStep(step_id="step_3_export", name="Export Report", action_type="click", semantic_anchor=SemanticAnchor(role="button", name="Export Report", css="#btn-export", fallback_text="Export Report"), pre_check=PreCheck(url_prefix=base_url), post_condition=PostCondition(kind="file_created_after", expected=export_path), tier="T1"),',
-      '            ],',
-      '        )',
-      '        def repair_fn(step, snapshot, reason):',
-      '            if not req["repair_enabled"]: return None',
-      '            if reason == "ANCHOR_DRIFT":',
-      '                return {"action_type": "click", "url": snapshot["url"], "semantic_anchor": {"role": "button", "name": "Download CSV", "css": "#btn-download-v2", "fallback_text": "Download CSV"}}',
-      '            return None',
-      '        with PlaywrightRecipeAdapter(start_url=url) as adapter:',
-      '            engine = RecipeEngine(state_store=store, adapter=adapter)',
-      '            res = engine.run_recipe(recipe, llm_repair_fn=repair_fn)',
-      '            data = res.model_dump(mode="json")',
-      '            data["checkpoints_saved"] = len(store.get_receipts(contract_id=recipe.recipe_id))',
-      '            print(json.dumps({"ok": True, **data}))',
-      '    finally:',
-      '        try: store.close()',
-      '        except Exception: pass',
-      '        srv.stop()'
-    ].join('\n');
+    proc.stderr.on('data', (chunk) => {
+      stderrBuf += chunk.toString('utf8');
+    });
 
-    const args = isPyLauncher ? ['-3', '-c', pyScript] : ['-c', pyScript];
-    execFile(pythonCmd, args, { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) {
-        return resolve({ ok: false, error: (stderr || err.message || 'Recipe runner failed').trim() });
-      }
-      try {
-        resolve(JSON.parse(stdout.trim()));
-      } catch (parseErr) {
-        resolve({ ok: false, error: 'Failed to parse recipe output: ' + parseErr.message });
+    proc.on('close', (code) => {
+      if (activeLiveAgentProc === proc) activeLiveAgentProc = null;
+      if (lastDone) {
+        resolve({ ok: true, ...lastDone });
+      } else {
+        resolve({ ok: false, error: lastError || stderrBuf.trim() || `Agent exited with code ${code}` });
       }
     });
   });
+});
+
+ipcMain.handle('agent:abort-live-browser', async () => {
+  if (activeLiveAgentProc) {
+    try { activeLiveAgentProc.kill(); } catch (_e) {}
+    activeLiveAgentProc = null;
+    return { ok: true, aborted: true };
+  }
+  return { ok: true, aborted: false };
+});
+
+// Real Saved Recipes persistence (userData/recipes/*.json)
+ipcMain.handle('recipe:list-saved', async () => {
+  const dir = getRecipesDir();
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
+  const recipes = files.map((f) => {
+    try { return JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (_e) { return null; }
+  }).filter(Boolean);
+  return { ok: true, recipes };
+});
+
+ipcMain.handle('recipe:save', async (_event, recipe) => {
+  const dir = getRecipesDir();
+  const id = String((recipe && recipe.id) || ('rcp_' + Date.now())).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const record = { ...recipe, id, savedAt: new Date().toISOString() };
+  fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify(record, null, 2), 'utf8');
+  return { ok: true, recipe: record };
+});
+
+ipcMain.handle('recipe:delete', async (_event, id) => {
+  const dir = getRecipesDir();
+  const safeId = String(id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const target = path.join(dir, `${safeId}.json`);
+  if (fs.existsSync(target)) fs.unlinkSync(target);
+  return { ok: true };
 });
 
 // Multi-provider LLM prompt executor

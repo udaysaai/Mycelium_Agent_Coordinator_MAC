@@ -39,7 +39,14 @@ contextBridge.exposeInMainWorld('mycelium', {
   removeMcpServer: (name) => ipcRenderer.invoke('mcp:remove-server', name),
   agentEvaluateIntake: (payload) => ipcRenderer.invoke('agent:evaluate-intake', payload),
   agentRunRelay: (payload) => ipcRenderer.invoke('agent:run-relay', payload),
-  runDemoRecipe: (payload) => ipcRenderer.invoke('recipe:run-demo', payload),
+  runLiveBrowserAgent: (payload) => ipcRenderer.invoke('agent:run-live-browser', payload),
+  abortLiveBrowserAgent: () => ipcRenderer.invoke('agent:abort-live-browser'),
+  onLiveAgentEvent: (callback) => {
+    ipcRenderer.on('live-agent-event', (_event, data) => callback(data));
+  },
+  listSavedRecipes: () => ipcRenderer.invoke('recipe:list-saved'),
+  saveRealRecipe: (recipe) => ipcRenderer.invoke('recipe:save', recipe),
+  deleteSavedRecipe: (id) => ipcRenderer.invoke('recipe:delete', id),
 
   // Multi-Provider LLM Gateway & Validation
   executePrompt: (prompt, context) => ipcRenderer.invoke('llm:prompt', { prompt, context }),

@@ -187,6 +187,10 @@
                 <div class="calm-token-estimate" id="token-counter-badge" title="Estimated session tokens">
                   <span id="token-counter-text">~0 tokens</span>
                 </div>
+                <label class="agent-only show-chrome-toggle" style="display:none;margin-left:10px;font-size:11.5px;color:#9898a3;cursor:pointer;align-items:center;gap:5px;">
+                  <input type="checkbox" id="toggle-show-chrome" checked>
+                  <span>Show Chrome</span>
+                </label>
               </div>
 
               <div class="dock-right-controls">
@@ -1376,34 +1380,19 @@
       </div>
     </div>
 
-  <!-- Calm Self-Healing Verified Recipes Modal (Agent Mode) -->
+  <!-- Saved Recipes Modal (real user-saved workflows only) -->
   <div id="recipes-modal-backdrop" class="modal-backdrop hidden" style="display:none;">
-    <div class="recipes-modal-card" role="dialog" aria-label="Self-Healing Recipes">
+    <div class="recipes-modal-card" role="dialog" aria-label="Saved Recipes">
       <div class="recipes-modal-header">
         <div>
-          <h3>Verified Recipes &amp; Drift Lab</h3>
-          <p>Deterministic replay with 0 LLM calls on healthy runs; single-step repair on drift.</p>
+          <h3>Saved Recipes</h3>
+          <p>Real workflows saved from verified Agent runs in your workspace.</p>
         </div>
         <button type="button" id="recipes-close-btn" class="settings-close-btn" title="Close Recipes">×</button>
       </div>
-      <div class="recipes-controls-bar">
-        <label class="recipes-toggle"><input type="checkbox" id="recipe-drift-popup"> <span>Inject Popup</span></label>
-        <label class="recipes-toggle"><input type="checkbox" id="recipe-drift-rename"> <span>Rename Button</span></label>
-        <button type="button" id="btn-run-recipe-demo" class="recipes-run-btn">Run Recipe</button>
+      <div id="saved-recipes-list" class="recipes-steps-list">
+        <div class="mcp-empty-note">No saved recipes yet. Complete a real Agent run and click "Save as Recipe".</div>
       </div>
-      <div class="recipes-telemetry-strip" id="recipes-telemetry-strip">
-        <div class="rt-item"><span class="rt-label">LLM Calls</span><span class="rt-val" id="rt-llm-calls">0</span></div>
-        <div class="rt-item"><span class="rt-label">Revision</span><span class="rt-val" id="rt-revision">rev 1</span></div>
-        <div class="rt-item"><span class="rt-label">Saved Checkpoint</span><span class="rt-val" id="rt-checkpoints">0 steps</span></div>
-        <div class="rt-item"><span class="rt-label">Status</span><span class="rt-val" id="rt-status">Ready</span></div>
-      </div>
-      <div id="recipes-steps-list" class="recipes-steps-list">
-        <div class="recipe-step-row"><span class="rs-dot rs-pending"></span><span class="rs-name">1. Open Records (#nav-records)</span><span class="rs-status">Pending</span></div>
-        <div class="recipe-step-row"><span class="rs-dot rs-pending"></span><span class="rs-name">2. Apply Filter (#btn-filter)</span><span class="rs-status">Pending</span></div>
-        <div class="recipe-step-row"><span class="rs-dot rs-pending"></span><span class="rs-name">3. Export Report (#btn-export)</span><span class="rs-status">Pending</span></div>
-      </div>
-      <div id="recipes-diff-card" class="recipes-diff-card" style="display:none;"></div>
-      <div id="recipes-receipt-card" class="recipes-receipt-card" style="display:none;"></div>
     </div>
   </div>
 

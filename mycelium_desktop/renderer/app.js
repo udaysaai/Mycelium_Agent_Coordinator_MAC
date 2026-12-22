@@ -3823,6 +3823,63 @@ async function importClaudeMcpConfig(configPath) {
 
 window.__runAgentModePrompt = async function (text, ctx) {
   const lower = String(text || '').toLowerCase();
+  const hasRealUrl = /https?:\/\/[^\s]+/i.test(text) || /^(browse|visit|scrape)\s+/i.test(text);
+
+  // Real Live Browser + Workspace Agent (Playwright + Real Configured LLM)
+  if (hasRealUrl && window.mycelium && typeof window.mycelium.runLiveBrowserAgent === 'function') {
+    const showChromeEl = document.getElementById('toggle-show-chrome');
+    const showChrome = showChromeEl ? Boolean(showChromeEl.checked) : true;
+    const feed = document.getElementById('stream-feed');
+    const statusCard = document.createElement('div');
+    statusCard.className = 'mcp-import-card';
+    statusCard.innerHTML = `<div class="mcp-import-card-header"><strong>Live Browser Agent</strong><span class="mcp-tier-tag">${showChrome ? 'Chrome Visible' : 'Headless'}</span></div><div class="live-agent-log" style="font-size:12px;color:#d4d4d8;display:flex;flex-direction:column;gap:4px;">Starting isolated Chrome session...</div>`;
+    if (feed) feed.appendChild(statusCard);
+    const logEl = statusCard.querySelector('.live-agent-log');
+
+    const res = await window.mycelium.runLiveBrowserAgent({ goal: text, showChrome, maxSteps: 15 });
+    if (ctx && typeof ctx.setExecutionActive === 'function') ctx.setExecutionActive(false);
+
+    if (!res || !res.ok) {
+      if (logEl) {
+        const errLine = document.createElement('div');
+        errLine.style.color = '#fca5a5';
+        errLine.textContent = 'Error: ' + ((res && res.error) || 'Live browser run failed');
+        logEl.appendChild(errLine);
+      }
+      return true;
+    }
+
+    const doneLine = document.createElement('div');
+    doneLine.style.color = '#3fb950';
+    doneLine.textContent = `Done (${res.status}) · ${res.steps || 0} step(s) · ~${res.total_tokens || 0} tokens · ${res.summary || ''}`;
+    if (logEl) logEl.appendChild(doneLine);
+
+    if (Array.isArray(res.saved_files) && res.saved_files.length > 0) {
+      const f = res.saved_files[0];
+      const fLine = document.createElement('div');
+      fLine.innerHTML = `Saved: <code>${_escText(f.path)}</code> (${_escText(f.size_bytes)} bytes · SHA-256 <code>${_escText(String(f.sha256 || '').slice(0, 16))}</code>)`;
+      if (logEl) logEl.appendChild(fLine);
+    }
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'btn-inline-retry';
+    saveBtn.style.marginTop = '8px';
+    saveBtn.textContent = 'Save as Recipe';
+    saveBtn.addEventListener('click', async () => {
+      await window.mycelium.saveRealRecipe({
+        name: text.slice(0, 60),
+        goal: text,
+        startUrl: res.final_url || '',
+        recorded_steps: res.recorded_steps || []
+      });
+      saveBtn.textContent = 'Saved';
+      saveBtn.disabled = true;
+    });
+    if (logEl) logEl.appendChild(saveBtn);
+    return true;
+  }
+
   const isShellLike =
     /^(run|exec|execute)\s+/i.test(text) ||
     lower.includes('terminal') ||
@@ -4197,23 +4254,86 @@ document.addEventListener('DOMContentLoaded', () => {
 })();
 
 /* ============================================================================
- * Self-Healing Verified Recipes Modal Controller (Agent Mode)
+ * Real Saved Recipes Modal Controller (empty until user saves a real run)
  * ============================================================================ */
 document.addEventListener('DOMContentLoaded', () => {
   const navBtn = document.getElementById('recipes-nav-btn');
   const backdrop = document.getElementById('recipes-modal-backdrop');
   const closeBtn = document.getElementById('recipes-close-btn');
-  const runBtn = document.getElementById('btn-run-recipe-demo');
-  const popupChk = document.getElementById('recipe-drift-popup');
-  const renameChk = document.getElementById('recipe-drift-rename');
-  const stepsEl = document.getElementById('recipes-steps-list');
-  const diffEl = document.getElementById('recipes-diff-card');
-  const receiptEl = document.getElementById('recipes-receipt-card');
+  const listEl = document.getElementById('saved-recipes-list');
+
+  // Stream live events from real Playwright + LLM agent directly into chat feed
+  if (window.mycelium && typeof window.mycelium.onLiveAgentEvent === 'function') {
+    window.mycelium.onLiveAgentEvent((ev) => {
+      const logs = document.querySelectorAll('.live-agent-log');
+      const activeLog = logs.length > 0 ? logs[logs.length - 1] : null;
+      if (!activeLog || !ev) return;
+      const line = document.createElement('div');
+      if (ev.type === 'agent_step') {
+        line.textContent = `[Step ${ev.step}] ${ev.action}${ev.label ? ' "' + ev.label + '"' : ''}${ev.url ? ' @ ' + ev.url : ''}${ev.latencyMs ? ' (' + ev.latencyMs + 'ms)' : ''}`;
+      } else if (ev.type === 'agent_file_saved') {
+        line.style.color = '#3fb950';
+        line.textContent = `[Step ${ev.step}] Verified file written: ${ev.filename} (${ev.size_bytes} bytes, sha256=${String(ev.sha256 || '').slice(0, 12)})`;
+      } else if (ev.type === 'agent_ask_human') {
+        line.style.color = '#fde68a';
+        line.textContent = `[Human Input Needed] ${ev.reason} (${ev.url || ''})`;
+      } else if (ev.type === 'agent_error') {
+        line.style.color = '#fca5a5';
+        line.textContent = `[Error] ${ev.error}`;
+      } else {
+        return;
+      }
+      activeLog.appendChild(line);
+      const scroller = document.getElementById('stream-scroll-area') || document.getElementById('stream-feed');
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    });
+  }
+
+  async function refreshSavedRecipes() {
+    if (!listEl || !window.mycelium || typeof window.mycelium.listSavedRecipes !== 'function') return;
+    const res = await window.mycelium.listSavedRecipes();
+    const recipes = (res && Array.isArray(res.recipes)) ? res.recipes : [];
+    listEl.innerHTML = '';
+    if (recipes.length === 0) {
+      listEl.innerHTML = '<div class="mcp-empty-note">No saved recipes yet. Complete a real Agent run and click "Save as Recipe".</div>';
+      return;
+    }
+    recipes.forEach((rcp) => {
+      const row = document.createElement('div');
+      row.className = 'recipe-step-row';
+      row.innerHTML = `<span class="rs-name">${_escText(rcp.name || rcp.goal || rcp.id)}</span>`;
+      const runBtn = document.createElement('button');
+      runBtn.type = 'button';
+      runBtn.className = 'btn-inline-retry';
+      runBtn.textContent = 'Run';
+      runBtn.addEventListener('click', () => {
+        if (backdrop) { backdrop.classList.add('hidden'); backdrop.style.display = 'none'; }
+        const inp = document.getElementById('prompt-input');
+        if (inp) {
+          inp.value = rcp.goal || rcp.name || '';
+          const sendBtn = document.getElementById('send-btn');
+          if (sendBtn) sendBtn.click();
+        }
+      });
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn-inline-settings';
+      delBtn.textContent = 'Delete';
+      delBtn.addEventListener('click', async () => {
+        await window.mycelium.deleteSavedRecipe(rcp.id);
+        refreshSavedRecipes();
+      });
+      row.appendChild(runBtn);
+      row.appendChild(delBtn);
+      listEl.appendChild(row);
+    });
+  }
 
   const openModal = () => {
     if (!backdrop) return;
     backdrop.classList.remove('hidden');
     backdrop.style.display = 'flex';
+    refreshSavedRecipes();
   };
   const closeModal = () => {
     if (!backdrop) return;
@@ -4223,66 +4343,4 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (navBtn) navBtn.addEventListener('click', openModal);
   if (closeBtn) closeBtn.addEventListener('click', closeModal);
-
-  if (runBtn) {
-    runBtn.addEventListener('click', async () => {
-      if (!window.mycelium || typeof window.mycelium.runDemoRecipe !== 'function') return;
-      runBtn.disabled = true;
-      runBtn.textContent = 'Running...';
-      document.getElementById('rt-status').textContent = 'Running';
-      if (diffEl) diffEl.style.display = 'none';
-      if (receiptEl) receiptEl.style.display = 'none';
-
-      try {
-        const res = await window.mycelium.runDemoRecipe({
-          driftPopup: Boolean(popupChk && popupChk.checked),
-          driftRename: Boolean(renameChk && renameChk.checked),
-          repairEnabled: true
-        });
-        if (!res || !res.ok) {
-          document.getElementById('rt-status').textContent = 'Error';
-          if (receiptEl) {
-            receiptEl.style.display = 'block';
-            receiptEl.textContent = (res && res.error) || 'Recipe execution failed';
-          }
-          return;
-        }
-
-        const revNum = (res.recipe && res.recipe.revision) || 1;
-        document.getElementById('rt-llm-calls').textContent = String(res.llm_calls || 0);
-        document.getElementById('rt-revision').textContent = revNum > 1 ? `rev 1 → rev ${revNum}` : `rev ${revNum}`;
-        document.getElementById('rt-checkpoints').textContent = `${res.checkpoints_saved || 0} steps`;
-        document.getElementById('rt-status').textContent = res.status || 'UNKNOWN';
-
-        if (stepsEl && Array.isArray(res.steps_executed)) {
-          stepsEl.innerHTML = res.steps_executed.map((s, idx) => {
-            const dotClass =
-              s.status === 'VERIFIED' ? 'rs-verified' :
-              s.status === 'REPAIRED' ? 'rs-repaired' :
-              'rs-blocked';
-            return `<div class="recipe-step-row"><span class="rs-dot ${dotClass}"></span><span class="rs-name">${idx + 1}. ${_escText(s.name)}</span><span class="rs-status">${_escText(s.status)}${s.reason ? ' (' + _escText(s.reason) + ')' : ''}</span></div>`;
-          }).join('');
-        }
-
-        if (diffEl && Array.isArray(res.patch_diffs) && res.patch_diffs.length > 0) {
-          const d = res.patch_diffs[0];
-          diffEl.style.display = 'block';
-          diffEl.innerHTML = `<strong>Recipe Patch Diff (rev ${d.revision - 1} &rarr; rev ${d.revision})</strong><br>` +
-            `Step: <code>${_escText(d.step_id)}</code> · Reason: <code>${_escText(d.reason)}</code><br>` +
-            `Anchor: <code style="color:#fca5a5;">${_escText(d.before && d.before.css)}</code> &rarr; <code style="color:#3fb950;">${_escText(d.after && d.after.css)}</code>`;
-        }
-
-        if (receiptEl && res.final_proof && res.final_proof.kind === 'file_created_after') {
-          const fp = res.final_proof;
-          receiptEl.style.display = 'block';
-          receiptEl.innerHTML = `<strong>Verified File Receipt (file_created_after)</strong><br>` +
-            `Path: <code>${_escText(fp.path)}</code><br>` +
-            `Size: <strong>${_escText(fp.size_bytes)} bytes</strong> · SHA-256: <code>${_escText(String(fp.sha256 || '').slice(0, 24))}...</code>`;
-        }
-      } finally {
-        runBtn.disabled = false;
-        runBtn.textContent = 'Run Recipe';
-      }
-    });
-  }
 });

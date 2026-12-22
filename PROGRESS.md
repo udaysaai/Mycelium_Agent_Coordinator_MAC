@@ -73,7 +73,8 @@
 | **OptionA-S1-GREEN** | `12c0fb9` | Implemented mac/recipe_engine.py with SQLite WAL checkpoints and single-step MemoryRepair [GREEN]. | OptionA-S2-RED |
 | **OptionA-S2-RED** | `d450db0` | Added demo_recipe_portal/server.py and tests/test_recipe_browser_e2e.py for real Playwright drift E2E tests [RED]. | OptionA-S2-GREEN |
 | **OptionA-S2-GREEN** | `e324b5d` | Implemented mac/recipe_browser_adapter.py using isolated Playwright Chrome/Chromium context with elementFromPoint hit-test [GREEN]. | OptionA-S3-UI |
-| **OptionA-S3-UI** | `pending` | Integrated Recipes Drift Lab modal in Electron UI, fixed 3 visual glitches (teaser offset, plain-English HOL Guard preview, calm modal palette), fixed WinError 32 store.close(), and captured 3 real PNG screenshots under mycelium_desktop/evidence_ui/recipes/ (0 console errors). | Complete |
+| **OptionA-S3-UI** | `pending` | Integrated Recipes Drift Lab modal in Electron UI, fixed 3 visual glitches (teaser offset, plain-English HOL Guard preview, calm modal palette), fixed WinError 32 store.close(), and captured 3 real PNG screenshots under mycelium_desktop/evidence_ui/recipes/ (0 console errors). | LiveBrowser-Agent |
+| **LiveBrowser-Agent** | `pending` | Replaced canned Drift Lab UI flow with real Playwright + LLM mac/live_browser_agent.py, Saved Recipes list, and Show Chrome toggle; demo_recipe_portal kept strictly as pytest fixture. 231/231 pytest, 9/9 node --check passed. Live-internet E2E blocked: no configured API key and Ollama unreachable. | Owner live test |
 
 ---
 
