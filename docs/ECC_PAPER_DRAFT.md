@@ -16,7 +16,7 @@ Tool-calling AI agents routinely equate tool invocation or HTTP `200` text respo
 
 Agent wrappers typically wrap an external API call or browser click inside a thin loop that inspects HTTP status codes or `"Success"` strings, retries once on timeout, and reports completion back to the model. When transport drops mid-response, sessions silently switch accounts, pages return HTTP `200` error bodies, or downstream steps fail after an irreversible commit, those wrappers record silent corruption as success.
 
-ECC composes existing ideas from database sagas `[VERIFY CITATION]`, optimistic concurrency control `[VERIFY CITATION]`, and capability/identity binding `[VERIFY CITATION]` into a small typed interpreter for tool-calling agents. We do not claim to invent those concepts; the contribution is a concrete, minimal specification (`docs/ECC_SPEC_v0.1.md`), a reference implementation (`mac/ecc.py`), and a blinded falsification test suite that explicitly reports where ECC adds safety and where it ties careful ad-hoc engineering.
+ECC composes existing ideas from database sagas [1], optimistic concurrency control [2], and capability/identity binding [4, 5] into a small typed interpreter for tool-calling agents. We do not claim to invent those concepts; the contribution is a concrete, minimal specification (`docs/ECC_SPEC_v0.1.md`), a reference implementation (`mac/ecc.py`), and a blinded falsification test suite that explicitly reports where ECC adds safety and where it ties careful ad-hoc engineering.
 
 ---
 
@@ -99,13 +99,7 @@ The interpreter enforces transitions over `PLANNED -> SUBMITTED -> CONFIRMED | F
 1. **Safety tie against `StrongAdHocBaseline`**: When an engineer manually remembers to write every single invariant (idempotency key, precondition version check, independent read-back, and account/object match) per tool, ad-hoc code achieves the same `0/0/0/63/22/21` scorecard as `ECCInterpreter` on this benchmark. ECC does not offer a magical safety barrier that careful imperative code cannot replicate.
 2. **Limited `GlueLOC` measurement**: `new_tool_glue_lines` (`17` vs `30` vs `23`) was measured on a single Python benchmark file onboarding one extra contract (`_make_contracts` minus header line vs executor function length), not across a multi-team production codebase.
 3. **Synthetic local transport**: Although Experiment 2 used real TCP sockets on `127.0.0.1`, SQLite WAL, and disk receipts, it did not test third-party SaaS APIs, eventual consistency windows spanning minutes, or real browser DOM/payment gateways.
-4. **Related work requiring manual verification before external submission**:
-   - Database sagas (Garcia-Molina and Salem, 1987) `[VERIFY CITATION]`
-   - Formal action languages / Golog `[VERIFY CITATION]`
-   - Capability-based security and confused-deputy problem `[VERIFY CITATION]`
-   - `OSWorld 2.0` `[VERIFY CITATION]`
-   - `Chronotope` `[VERIFY CITATION]`
-   - `WebArena-Drift` `[VERIFY CITATION]`
+4. **Related work**: ECC builds on prior work across database sagas [1], optimistic concurrency control [2], formal action languages [3], capability-based security [4, 5], long-horizon computer-use benchmarking (`OSWorld 2.0` [6]), timing/staleness failures in GUI agents (`One Step, Four Clocks` / Chronotope [7]), and environment-drift repair (`When Knowledge Goes Stale` / WebArena-Drift [8]). Broader comparison against contemporary multi-agent transaction frameworks remains future work.
 
 ---
 
@@ -123,3 +117,16 @@ python -m pytest tests/test_ecc_real_transport.py -v -s
 # Full test suite (247 passed, 0 failed, 0 skipped)
 python -m pytest -v -rs
 ```
+
+---
+
+## References
+
+1. Garcia-Molina, H., & Salem, K. (1987). "Sagas." Proceedings of the 1987 ACM SIGMOD International Conference on Management of Data, pp. 249-259. DOI: `10.1145/38713.38742`
+2. Kung, H. T., & Robinson, J. T. (1981). "On optimistic methods for concurrency control." ACM Transactions on Database Systems, 6(2), pp. 213-226. DOI: `10.1145/319566.319567`
+3. Levesque, H. J., Reiter, R., Lespérance, Y., Lin, F., & Scherl, R. B. (1997). "GOLOG: A logic programming language for dynamic domains." Journal of Logic Programming, 31(1-3), pp. 59-83. DOI: `10.1016/S0743-1066(96)00121-5`
+4. Hardy, N. (1988). "The Confused Deputy: (or why capabilities might have been invented)." ACM SIGOPS Operating Systems Review, 22(4), pp. 36-38. DOI: `10.1145/54289.871709`
+5. Levy, H. M. (1984). *Capability-Based Computer Systems*. Digital Press. ISBN: `978-0932376220`
+6. Yuan, M., Zhou, Z., Xiong, X., et al. (2026). "OSWorld 2.0: Benchmarking Computer Use Agents on Long-Horizon Real-World Tasks." arXiv:`2606.29537` (v1: Jun 28, 2026; v2: Jul 13, 2026).
+7. Chen, Z., & Wang, T. (2026). "One Step, Four Clocks: How GUI Agents Fall Out of Step." arXiv:`2611.31522` (Nov 23, 2026; ICLR 2027 submission).
+8. An, J., Im, S., & Hwang, S. (2026). "When Knowledge Goes Stale: Evaluating and Repairing Externalized Knowledge in GUI Agents under Environment Drift." arXiv:`2612.11614` (Dec 7, 2026).
