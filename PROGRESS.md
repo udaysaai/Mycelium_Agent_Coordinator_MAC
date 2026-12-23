@@ -74,7 +74,10 @@
 | **OptionA-S2-RED** | `d450db0` | Added demo_recipe_portal/server.py and tests/test_recipe_browser_e2e.py for real Playwright drift E2E tests [RED]. | OptionA-S2-GREEN |
 | **OptionA-S2-GREEN** | `e324b5d` | Implemented mac/recipe_browser_adapter.py using isolated Playwright Chrome/Chromium context with elementFromPoint hit-test [GREEN]. | OptionA-S3-UI |
 | **OptionA-S3-UI** | `pending` | Integrated Recipes Drift Lab modal in Electron UI, fixed 3 visual glitches (teaser offset, plain-English HOL Guard preview, calm modal palette), fixed WinError 32 store.close(), and captured 3 real PNG screenshots under mycelium_desktop/evidence_ui/recipes/ (0 console errors). | LiveBrowser-Agent |
-| **LiveBrowser-Agent** | `pending` | Replaced canned Drift Lab UI flow with real Playwright + LLM mac/live_browser_agent.py, Saved Recipes list, and Show Chrome toggle; demo_recipe_portal kept strictly as pytest fixture. 231/231 pytest, 9/9 node --check passed. Live-internet E2E blocked: no configured API key and Ollama unreachable. | Owner live test |
+| **LiveBrowser-Agent** | `pending` | Replaced canned Drift Lab UI flow with real Playwright + LLM mac/live_browser_agent.py, Saved Recipes list, and Show Chrome toggle; demo_recipe_portal kept strictly as pytest fixture. 231/231 pytest, 9/9 node --check passed. Live-internet E2E blocked: no configured API key and Ollama unreachable. | ECC-v0.1 |
+| **ECC-Falsification** | `9b4d729` | Implemented mac/ecc.py typed interpreter and append-only SQLite WAL log; ran N=700/executor 7-fault falsification (evidence/ecc_falsification.json). | ECC-v2-Real |
+| **ECC-v2-Real** | `38af18e` | Ran N=200 compound real-transport (127.0.0.1 HTTP + SQLite WAL + disk receipts) benchmark; ECC tied StrongAdHocBaseline on safety (0/0/0/63/22/21), GlueLOC 23 vs 30, 4/4 mutants killed (evidence/ecc_v2_real_transport.json). 247/247 pytest passed. | ECC-Docs |
+| **ECC-Docs** | `pending` | Authored docs/ECC_SPEC_v0.1.md, docs/ECC_PAPER_DRAFT.md, and docs/ECC_LAUNCH_POSTS.md with verbatim JSON metrics and 0 banned-word violations. | Owner review |
 
 ---
 
