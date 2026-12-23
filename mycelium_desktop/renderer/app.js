@@ -3842,6 +3842,119 @@ function isBrowserIntent(text) {
 }
 
 window.__runAgentModePrompt = async function (text, ctx) {
+  // Single Free-Hand Agent Loop: send every Agent message directly to the active LLM.
+  // No hardcoded site dictionaries or phrase gating sit in front of the model.
+  // Safety stays at the execution boundary (HOL Guard, sandbox paths, verifier).
+  if (window.mycelium && typeof window.mycelium.runFreehandAgent === 'function') {
+    const showChromeEl = document.getElementById('toggle-show-chrome');
+    const showChrome = showChromeEl ? Boolean(showChromeEl.checked) : true;
+    const feed = document.getElementById('stream-feed');
+    const statusCard = document.createElement('div');
+    statusCard.className = 'mcp-import-card';
+    statusCard.dataset.streamedTokens = '0';
+    statusCard.innerHTML = `<div class="mcp-import-card-header"><strong>Agent</strong><span class="mcp-tier-tag">${showChrome ? 'Chrome Visible' : 'Headless'}</span></div><div class="live-agent-log" style="font-size:12px;color:#d4d4d8;display:flex;flex-direction:column;gap:4px;">Thinking...</div>`;
+    if (feed) feed.appendChild(statusCard);
+    const logEl = statusCard.querySelector('.live-agent-log');
+
+    window.__activeTokenTallyFn = (ctx && typeof ctx.updateTokenTally === 'function') ? ctx.updateTokenTally : null;
+    const res = await window.mycelium.runFreehandAgent({ prompt: text, showChrome, maxSteps: 8 });
+    if (ctx && typeof ctx.setExecutionActive === 'function') ctx.setExecutionActive(false);
+
+    const streamed = Number(statusCard.dataset.streamedTokens || 0);
+    const reported = Number((res && res.total_tokens) || 0);
+    if (reported > streamed && ctx && typeof ctx.updateTokenTally === 'function') {
+      ctx.updateTokenTally(reported - streamed);
+      statusCard.dataset.streamedTokens = String(reported);
+    }
+
+    if (res && res.workspace) {
+      const crumb = document.getElementById('workspace-crumb') || document.querySelector('.workspace-pill');
+      const folderName = String(res.workspace).replace(/\\/g, '/').split('/').pop() || 'workspace';
+      if (crumb) crumb.textContent = folderName;
+    }
+    if (window.mycelium && typeof window.mycelium.getWorkspaceTree === 'function') {
+      window.mycelium.getWorkspaceTree();
+    }
+
+    if (!res || !res.ok) {
+      if (logEl && statusCard.dataset.errorShown !== '1') {
+        const errLine = document.createElement('div');
+        errLine.style.color = '#fca5a5';
+        errLine.textContent = '[Error] ' + ((res && res.error) || 'Agent run failed');
+        logEl.appendChild(errLine);
+        statusCard.dataset.errorShown = '1';
+      }
+      return true;
+    }
+
+    if (res.status === 'AWAITING_HOL_APPROVAL' && ctx && typeof ctx.triggerHolModal === 'function') {
+      ctx.triggerHolModal({
+        quarantineId: 'q-' + Date.now(),
+        intent: text,
+        toolName: 'shell_run',
+        tier: 'T2',
+        tierLevel: 'T2',
+        safetyTier: 'MUTATING',
+        privilegeTier: 'PERSON',
+        target: res.target || res.workspace || 'workspace',
+        callHash: res.callHash || '',
+        shortHash: String(res.callHash || '').slice(0, 12),
+        exactCommand: res.command || '',
+        payload: { command: res.command || '' },
+        flags: { has_newlines: String(res.command || '').includes('\n'), has_control_chars: false, has_non_ascii_or_confusables: false, is_very_long: String(res.command || '').length > 500 },
+        warningMessages: ['Shell command requested by Agent requires explicit operator approval before execution.']
+      });
+      return true;
+    }
+
+    if (res.status === 'AWAITING_USER' && Array.isArray(res.questions) && res.questions.length > 0) {
+      renderAskFirstClarificationCard(res.questions, async ({ answers, skipDefaults }) => {
+        const followUp = skipDefaults
+          ? `${text} (use safe defaults)`
+          : `${text} (preferences: ${JSON.stringify(answers)})`;
+        return window.__runAgentModePrompt(followUp, ctx);
+      });
+      return true;
+    }
+
+    if (res.summary && ctx && typeof ctx.renderAssistantMessage === 'function') {
+      ctx.renderAssistantMessage(res.summary);
+    }
+
+    if (Array.isArray(res.saved_files) && res.saved_files.length > 0 && logEl) {
+      const f = res.saved_files[0];
+      const fLine = document.createElement('div');
+      fLine.style.color = '#3fb950';
+      fLine.innerHTML = `Saved: <code>${_escText(f.path)}</code> (${_escText(f.size_bytes)} bytes · SHA-256 <code>${_escText(String(f.sha256 || '').slice(0, 16))}</code>)`;
+      logEl.appendChild(fLine);
+    }
+
+    const doneLine = document.createElement('div');
+    doneLine.style.color = res.status === 'VERIFIED' ? '#3fb950' : '#9898a3';
+    doneLine.textContent = `Done (${res.status}) · ${res.steps || 0} step(s) · ~${res.total_tokens || 0} tokens${res.reason ? ' · ' + res.reason : ''}`;
+    if (logEl) logEl.appendChild(doneLine);
+
+    if (Array.isArray(res.recorded_steps) && res.recorded_steps.length > 0 && logEl) {
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'btn-inline-retry';
+      saveBtn.style.marginTop = '8px';
+      saveBtn.textContent = 'Save as Recipe';
+      saveBtn.addEventListener('click', async () => {
+        await window.mycelium.saveRealRecipe({
+          name: text.slice(0, 60),
+          goal: text,
+          startUrl: res.final_url || '',
+          recorded_steps: res.recorded_steps || []
+        });
+        saveBtn.textContent = 'Saved';
+        saveBtn.disabled = true;
+      });
+      logEl.appendChild(saveBtn);
+    }
+    return true;
+  }
+
   const lower = String(text || '').toLowerCase();
   const shouldRunBrowser = isBrowserIntent(text);
 
@@ -4351,6 +4464,46 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       if (ev.type === 'agent_file_saved' && window.mycelium && typeof window.mycelium.getWorkspaceTree === 'function') {
         window.mycelium.getWorkspaceTree();
+      }
+      activeLog.appendChild(line);
+      const scroller = document.getElementById('stream-scroll-area') || document.getElementById('stream-feed');
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    });
+  }
+
+  // Stream live events from the Free-Hand Agent tool loop
+  if (window.mycelium && typeof window.mycelium.onFreehandAgentEvent === 'function') {
+    window.mycelium.onFreehandAgentEvent((ev) => {
+      const logs = document.querySelectorAll('.live-agent-log');
+      const activeLog = logs.length > 0 ? logs[logs.length - 1] : null;
+      if (!activeLog || !ev) return;
+      const card = activeLog.closest('.mcp-import-card');
+      const line = document.createElement('div');
+      if (ev.type === 'freehand_tool') {
+        const timing = (typeof ev.llmMs === 'number' || typeof ev.toolMs === 'number')
+          ? ` (llm=${ev.llmMs || 0}ms, tool=${ev.toolMs || 0}ms)`
+          : '';
+        const target = ev.url || ev.query || ev.path || ev.command || '';
+        line.textContent = `[Step ${ev.step}] ${ev.tool}${target ? ': ' + target : ''}${timing}`;
+      } else if (ev.type === 'freehand_hol_required') {
+        line.style.color = '#fde68a';
+        line.textContent = `[HOL Guard] Approval required for shell_run: ${ev.command}`;
+      } else if (ev.type === 'freehand_ask_user') {
+        line.style.color = '#93c5fd';
+        line.textContent = `[Step ${ev.step}] Asking ${Array.isArray(ev.questions) ? ev.questions.length : 0} clarifying question(s)...`;
+      } else if (ev.type === 'agent_error') {
+        if (card && card.dataset.errorShown === '1') return;
+        if (card) card.dataset.errorShown = '1';
+        line.style.color = '#fca5a5';
+        line.textContent = `[Error] ${ev.error}`;
+      } else {
+        return;
+      }
+      if (typeof ev.tokens === 'number' && ev.tokens > 0 && typeof window.__activeTokenTallyFn === 'function') {
+        window.__activeTokenTallyFn(ev.tokens);
+        if (card) {
+          card.dataset.streamedTokens = String(Number(card.dataset.streamedTokens || 0) + ev.tokens);
+        }
       }
       activeLog.appendChild(line);
       const scroller = document.getElementById('stream-scroll-area') || document.getElementById('stream-feed');

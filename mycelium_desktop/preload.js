@@ -44,6 +44,11 @@ contextBridge.exposeInMainWorld('mycelium', {
   onLiveAgentEvent: (callback) => {
     ipcRenderer.on('live-agent-event', (_event, data) => callback(data));
   },
+  runFreehandAgent: (payload) => ipcRenderer.invoke('agent:run-freehand', payload),
+  abortFreehandAgent: () => ipcRenderer.invoke('agent:abort-freehand'),
+  onFreehandAgentEvent: (callback) => {
+    ipcRenderer.on('freehand-agent-event', (_event, data) => callback(data));
+  },
   listSavedRecipes: () => ipcRenderer.invoke('recipe:list-saved'),
   saveRealRecipe: (recipe) => ipcRenderer.invoke('recipe:save', recipe),
   deleteSavedRecipe: (id) => ipcRenderer.invoke('recipe:delete', id),

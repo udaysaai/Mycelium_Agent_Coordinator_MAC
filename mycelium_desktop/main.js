@@ -1938,6 +1938,157 @@ ipcMain.handle('agent:abort-live-browser', async () => {
   return { ok: true, aborted: false };
 });
 
+// Single Free-Hand Agent Tool Loop (LLM picks tools directly; zero hardcoded routing)
+let activeFreehandProc = null;
+
+function buildProviderBundle(cfg) {
+  const prov = String(cfg.provider || 'groq').toLowerCase();
+  const normProv = prov === 'anthropic' ? 'claude' : prov;
+  const keyMap = {
+    groq: cfg.groqApiKey || '',
+    gemini: cfg.geminiApiKey || '',
+    openai: cfg.openaiApiKey || '',
+    claude: cfg.anthropicApiKey || '',
+    custom: cfg.customApiKey || '',
+    ollama: ''
+  };
+  const modelMap = {
+    groq: cfg.groqModel || '',
+    gemini: cfg.geminiModel || '',
+    openai: cfg.openaiModel || '',
+    claude: cfg.anthropicModel || '',
+    custom: cfg.customModel || '',
+    ollama: cfg.ollamaModel || 'llama3.2'
+  };
+  const baseUrlMap = {
+    ollama: cfg.ollamaEndpoint || 'http://localhost:11434',
+    custom: cfg.customBaseUrl || 'https://openrouter.ai/api/v1'
+  };
+  const chainRaw = Array.isArray(cfg.providerFallbackChain)
+    ? cfg.providerFallbackChain
+    : String(cfg.providerFallbackChain || 'groq, gemini, openai, ollama').split(',');
+  const fallbackChain = [];
+  for (const rawItem of chainRaw) {
+    let p = String(rawItem || '').trim().toLowerCase();
+    if (p === 'anthropic') p = 'claude';
+    if (!p || p === normProv) continue;
+    if (fallbackChain.some((entry) => entry.provider === p)) continue;
+    const pKey = keyMap[p] || '';
+    if (p !== 'ollama' && !pKey) continue;
+    fallbackChain.push({
+      provider: p,
+      model: modelMap[p] || '',
+      api_key: pKey,
+      base_url: baseUrlMap[p] || ''
+    });
+  }
+  return {
+    normProv,
+    apiKey: keyMap[normProv] || '',
+    model: modelMap[normProv] || '',
+    baseUrl: baseUrlMap[normProv] || '',
+    fallbackChain
+  };
+}
+
+ipcMain.handle('agent:run-freehand', async (_event, payload) => {
+  const rootDir = path.resolve(__dirname, '..');
+  const pythonCmd = resolvePythonCommand() || (process.platform === 'win32' ? 'python' : 'python3');
+  const isPyLauncher = path.basename(pythonCmd).toLowerCase().startsWith('py');
+  const cfg = getStoredConfig();
+  const bundle = buildProviderBundle(cfg);
+  const workspace = getEffectiveWorkspacePath();
+  const prompt = String(payload?.prompt || payload?.goal || '').trim();
+  const showChrome = payload?.showChrome !== false;
+  const maxSteps = Number(payload?.maxSteps || 8);
+
+  if (activeFreehandProc) {
+    try { activeFreehandProc.kill(); } catch (_e) {}
+    activeFreehandProc = null;
+  }
+
+  return new Promise((resolve) => {
+    const scriptPath = path.join(rootDir, 'mac', 'freehand_agent.py');
+    const cliArgs = [
+      ...(isPyLauncher ? ['-3'] : []),
+      scriptPath,
+      '--prompt', prompt,
+      '--workspace', workspace,
+      '--provider', bundle.normProv,
+      '--model', bundle.model,
+      '--base-url', bundle.baseUrl,
+      '--max-steps', String(maxSteps),
+      ...(showChrome ? [] : ['--headless'])
+    ];
+
+    const proc = spawn(pythonCmd, cliArgs, {
+      env: {
+        ...process.env,
+        PYTHONUNBUFFERED: '1',
+        MAC_AGENT_API_KEY: bundle.apiKey,
+        MAC_AGENT_FALLBACK_CHAIN: JSON.stringify(bundle.fallbackChain)
+      }
+    });
+    activeFreehandProc = proc;
+
+    let lastDone = null;
+    let lastHol = null;
+    let lastAsk = null;
+    let lastError = null;
+    let stderrBuf = '';
+
+    const rl = readline.createInterface({ input: proc.stdout });
+    rl.on('line', (line) => {
+      try {
+        const ev = JSON.parse(line);
+        if (ev.type === 'freehand_done') lastDone = ev;
+        if (ev.type === 'freehand_hol_required') lastHol = ev;
+        if (ev.type === 'freehand_ask_user') lastAsk = ev;
+        if (ev.type === 'agent_error') lastError = ev.error;
+        if (ev.type === 'agent_file_saved') handleNativeWorkspaceTree();
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('freehand-agent-event', ev);
+          if (ev.type === 'agent_step' || ev.type === 'agent_file_saved' || ev.type === 'agent_ask_human' || ev.type === 'agent_relay') {
+            mainWindow.webContents.send('live-agent-event', ev);
+          }
+        }
+      } catch (_e) {}
+    });
+
+    proc.stderr.on('data', (chunk) => {
+      stderrBuf += chunk.toString('utf8');
+    });
+
+    proc.on('close', (code) => {
+      if (activeFreehandProc === proc) activeFreehandProc = null;
+      if (lastDone && Array.isArray(lastDone.saved_files) && lastDone.saved_files.length > 0) {
+        handleNativeWorkspaceTree();
+      }
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('system-ready', { workspace });
+      }
+      if (lastHol) {
+        resolve({ ok: true, status: 'AWAITING_HOL_APPROVAL', workspace, ...lastHol });
+      } else if (lastAsk) {
+        resolve({ ok: true, status: 'AWAITING_USER', workspace, ...lastAsk });
+      } else if (lastDone) {
+        resolve({ ok: true, workspace, ...lastDone });
+      } else {
+        resolve({ ok: false, workspace, error: lastError || stderrBuf.trim() || `Agent exited with code ${code}` });
+      }
+    });
+  });
+});
+
+ipcMain.handle('agent:abort-freehand', async () => {
+  if (activeFreehandProc) {
+    try { activeFreehandProc.kill(); } catch (_e) {}
+    activeFreehandProc = null;
+    return { ok: true, aborted: true };
+  }
+  return { ok: true, aborted: false };
+});
+
 // Real Saved Recipes persistence (userData/recipes/*.json)
 ipcMain.handle('recipe:list-saved', async () => {
   const dir = getRecipesDir();
