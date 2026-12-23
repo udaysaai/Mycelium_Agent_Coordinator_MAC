@@ -73,6 +73,14 @@
     return arr.map((item) => `<li><code>${escapeHtml(item)}</code></li>`).join('');
   }
 
+  function isEmptyPreflightPlan(plan) {
+    const p = plan || {};
+    const reads = Array.isArray(p.reads) ? p.reads.filter(Boolean) : [];
+    const writes = Array.isArray(p.writes) ? p.writes.filter(Boolean) : [];
+    const commands = Array.isArray(p.commands) ? p.commands.filter(Boolean) : [];
+    return (reads.length + writes.length + commands.length) === 0;
+  }
+
   function renderPreflightPlanCardHtml(plan, meta) {
     const p = plan || {};
     const m = meta || {};
@@ -81,9 +89,13 @@
       return `<span class="preflight-tier-badge">${escapeHtml(t)}</span>`;
     }).join(' ');
     const steps = Number(p.estimated_steps || 1);
+    const isEmpty = isEmptyPreflightPlan(p);
+    const emptyWarning = isEmpty
+      ? `<div class="preflight-empty-warning" style="margin:8px 0;padding:8px 10px;border:1px solid #d29922;border-radius:6px;background:rgba(210,153,34,0.12);color:#fde68a;font-size:12px;">Empty plan — no file reads, writes, or shell commands planned. Route as a Browser task or Chat instead.</div>`
+      : '';
 
     return (
-      `<div class="preflight-plan-card" data-testid="preflight-plan-card" data-contract-id="${contractId}">` +
+      `<div class="preflight-plan-card" data-testid="preflight-plan-card" data-contract-id="${contractId}"${isEmpty ? ' data-empty-plan="1"' : ''}>` +
         `<div class="preflight-card-header">` +
           `<span class="preflight-badge">PRE-FLIGHT PLAN</span>` +
           `<span class="preflight-contract-id">Contract: <code>${contractId}</code></span>` +
@@ -92,6 +104,7 @@
           `<div>Tiers: ${tiers}</div>` +
           `<div>Estimated steps: <strong>${steps}</strong></div>` +
         `</div>` +
+        emptyWarning +
         `<div class="preflight-grid">` +
           `<div class="preflight-section"><h5>Reads</h5><ul>${_renderList(p.reads, 'No file reads')}</ul></div>` +
           `<div class="preflight-section"><h5>Writes</h5><ul>${_renderList(p.writes, 'No file writes')}</ul></div>` +
@@ -100,7 +113,7 @@
         `</div>` +
         `<div class="preflight-card-actions">` +
           `<button type="button" class="btn-preflight-cancel" data-action="cancel-plan">Cancel</button>` +
-          `<button type="button" class="btn-preflight-approve" data-action="approve-run">Approve &amp; Run</button>` +
+          `<button type="button" class="btn-preflight-approve" data-action="approve-run"${isEmpty ? ' disabled aria-disabled="true" title="Empty plan cannot be approved"' : ''}>Approve &amp; Run</button>` +
         `</div>` +
       `</div>`
     );
@@ -121,6 +134,9 @@
     const approvals = escapeHtml(r.t2Approvals !== undefined ? r.t2Approvals : 0);
     const rejections = escapeHtml(r.t2Rejections !== undefined ? r.t2Rejections : 0);
     const manifestHash = escapeHtml(r.manifestSha256 || 'N/A');
+    const reasonHtml = r.reason
+      ? `<div class="rr-reason" style="margin-top:8px;font-size:12px;color:#fde68a;">${escapeHtml(r.reason)}</div>`
+      : '';
 
     return (
       `<div class="run-receipt-card" data-testid="run-receipt-card">` +
@@ -136,6 +152,7 @@
           `<div><span class="rr-label">T2 Approvals / Rejections</span><span class="rr-val">${approvals} / ${rejections}</span></div>` +
           `<div><span class="rr-label">Manifest SHA-256</span><code class="rr-val rr-hash" title="${manifestHash}">${manifestHash}</code></div>` +
         `</div>` +
+        reasonHtml +
         `<div class="run-receipt-actions">` +
           `<button type="button" class="btn-copy-receipt" data-action="copy-receipt">Copy Receipt</button>` +
           `<button type="button" class="btn-export-receipt" data-action="export-receipt">Export Receipt JSON</button>` +
@@ -146,6 +163,7 @@
 
   return {
     escapeHtml,
+    isEmptyPreflightPlan,
     renderClarificationCardHtml,
     renderPreflightPlanCardHtml,
     renderRunReceiptCardHtml,

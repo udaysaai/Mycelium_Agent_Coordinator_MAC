@@ -99,13 +99,27 @@ def is_transient_error(exc: Exception) -> bool:
 
 
 def format_snapshot_elements(elements: List[Dict[str, Any]]) -> str:
-    """Format captured DOM elements with compact resolved href URLs."""
+    """Format captured DOM elements compactly, deduping links and stripping noise URLs."""
     lines: List[str] = []
+    seen_pairs: set[tuple[str, str]] = set()
     for e in elements:
         ref = e.get("ref")
-        tag = e.get("tag", "el")
-        label = str(e.get("label") or "").strip()
+        tag = str(e.get("tag", "el")).lower()
+        label = re.sub(r"\s+", " ", str(e.get("label") or "")).strip()[:80]
         href = str(e.get("href") or "").strip()
+        if href.lower().startswith("javascript:") or href == "#":
+            href = ""
+        if len(href) > 120:
+            href = href[:120]
+        # Skip tiny noisy 1-char anchor icons (e.g., vote arrows)
+        if tag == "a" and len(label) < 2 and not e.get("role") == "button":
+            continue
+        # Deduplicate repeated (label, href) pairs to trim token spend
+        if label and href:
+            key = (label.lower(), href)
+            if key in seen_pairs:
+                continue
+            seen_pairs.add(key)
         if label:
             line = f'[{ref}] {tag} "{label}"'
         else:
@@ -121,6 +135,56 @@ MUTATING_LABEL_RE = re.compile(
 )
 
 URL_RE = re.compile(r"https?://[^\s<>'\"`)\]]+", re.IGNORECASE)
+DOMAIN_RE = re.compile(
+    r"\b([a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?\.(?:com|org|net|io|dev|ai|in|co|edu|gov|tv|me|gg)(?:/[^\s<>'\"`)\]]*)?)\b",
+    re.IGNORECASE,
+)
+
+KNOWN_SITES: Dict[str, str] = {
+    "youtube": "https://www.youtube.com",
+    "youtu.be": "https://www.youtube.com",
+    "hacker news": "https://news.ycombinator.com",
+    "hackernews": "https://news.ycombinator.com",
+    "github": "https://github.com",
+    "reddit": "https://www.reddit.com",
+    "wikipedia": "https://en.wikipedia.org",
+    "google": "https://www.google.com",
+    "stackoverflow": "https://stackoverflow.com",
+    "stack overflow": "https://stackoverflow.com",
+    "twitter": "https://x.com",
+    "linkedin": "https://www.linkedin.com",
+    "amazon": "https://www.amazon.com",
+}
+
+_LOCAL_FILE_OPEN_RE = re.compile(
+    r"\b(?:open|read|edit|summarize|parse|check)\s+[\w.\-/\\]+\.(?:csv|xlsx|xls|md|txt|json|py|js|ts|html|css|pdf|docx|log|yml|yaml)\b",
+    re.IGNORECASE,
+)
+_BROWSER_VERB_RE = re.compile(
+    r"\b(go\s+to|goto|open|visit|browse|scrape|navigate\s+to|search\s+(?:on|for)|watch\s+(?:a\s+|the\s+)?(?:random\s+)?video|look\s+up)\b",
+    re.IGNORECASE,
+)
+
+
+def is_browser_intent(goal: str) -> bool:
+    """Detect natural-language web/browser tasks even without an explicit https:// URL."""
+    text = (goal or "").strip()
+    if not text:
+        return False
+    if URL_RE.search(text):
+        return True
+    lower = text.lower()
+    if _LOCAL_FILE_OPEN_RE.search(text) and not any(site in lower for site in KNOWN_SITES):
+        return False
+    if DOMAIN_RE.search(text):
+        return True
+    if any(re.search(rf"\b{re.escape(site)}\b", lower) for site in KNOWN_SITES):
+        return True
+    if re.search(r"\b(wh?atch|play)\b.*\b(video|youtube|song|music|trailer)\b", lower):
+        return True
+    if re.search(r"^(browse|visit|scrape|search\s+the\s+web|google)\b", lower):
+        return True
+    return False
 
 
 def emit_event(event_type: str, data: Dict[str, Any]) -> None:
@@ -132,10 +196,20 @@ def emit_event(event_type: str, data: Dict[str, Any]) -> None:
 def extract_start_url(goal: str, explicit_url: Optional[str] = None) -> str:
     if explicit_url and explicit_url.strip().startswith(("http://", "https://")):
         return explicit_url.strip()
-    m = URL_RE.search(goal or "")
+    text = (goal or "").strip()
+    m = URL_RE.search(text)
     if m:
         return m.group(0).rstrip(".,;)")
-    query = urllib.parse.quote_plus((goal or "").strip()[:120])
+    lower = text.lower()
+    # Check bare domain names (e.g., "open news.ycombinator.com")
+    dm = DOMAIN_RE.search(text)
+    if dm:
+        return "https://" + dm.group(1).rstrip(".,;)")
+    # Map well-known site names safely
+    for site, url in KNOWN_SITES.items():
+        if re.search(rf"\b{re.escape(site)}\b", lower):
+            return url
+    query = urllib.parse.quote_plus(text[:120])
     return f"https://duckduckgo.com/?q={query}"
 
 
@@ -473,15 +547,18 @@ class LiveBrowserAgent:
                         el.getAttribute('title') ||
                         el.getAttribute('value') ||
                         ''
-                    ).replace(/\\s+/g, ' ').trim().slice(0, 100);
+                    ).replace(/\\s+/g, ' ').trim().slice(0, 80);
                     let href = '';
                     if (el.tagName === 'A') {
                         try {
-                            href = (el.href || new URL(el.getAttribute('href') || '', window.location.href).href || '').slice(0, 180);
+                            const rawHref = el.href || new URL(el.getAttribute('href') || '', window.location.href).href || '';
+                            href = (rawHref.startsWith('javascript:') || rawHref === window.location.href) ? '' : rawHref.slice(0, 120);
                         } catch (_e) {
-                            href = (el.getAttribute('href') || '').slice(0, 180);
+                            href = (el.getAttribute('href') || '').slice(0, 120);
                         }
                     }
+                    // Skip tiny single-char icon links to keep snapshots lean
+                    if (el.tagName === 'A' && label.length < 2) continue;
                     // Prioritize main content links/inputs over tiny nav/footer chrome
                     let score = 0;
                     if (el.closest('main, article, [role="main"], .athing, .titleline')) score += 40;
@@ -516,7 +593,7 @@ class LiveBrowserAgent:
                 const textExcerpt = (document.body ? document.body.innerText : '')
                     .replace(/\\n{3,}/g, '\\n\\n')
                     .trim()
-                    .slice(0, 4000);
+                    .slice(0, 3000);
                 return {
                     url: window.location.href,
                     title: document.title || '',

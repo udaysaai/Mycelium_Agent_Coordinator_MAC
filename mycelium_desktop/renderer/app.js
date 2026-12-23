@@ -2360,6 +2360,7 @@
         removeThinkingBubble,
         setExecutionActive,
         logTerminal,
+        updateTokenTally,
         getConfig: () => state.config
       });
       if (handled) return;
@@ -3821,23 +3822,61 @@ async function importClaudeMcpConfig(configPath) {
   }
 }
 
+function isBrowserIntent(text) {
+  const s = String(text || '').trim();
+  if (!s) return false;
+  if (/https?:\/\/[^\s]+/i.test(s)) return true;
+  const lower = s.toLowerCase();
+  const knownSites = [
+    'youtube', 'hacker news', 'hackernews', 'github', 'reddit',
+    'wikipedia', 'google', 'stackoverflow', 'stack overflow',
+    'twitter', 'linkedin', 'amazon'
+  ];
+  const isLocalFile = /\b(open|read|edit|summarize|parse|check)\s+[\w.\-/\\]+\.(csv|xlsx|xls|md|txt|json|py|js|ts|html|css|pdf|docx|log|yml|yaml)\b/i.test(s);
+  if (isLocalFile && !knownSites.some((site) => lower.includes(site))) return false;
+  if (/\b[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:com|org|net|io|dev|ai|in|co|edu|gov|tv|me|gg)\b/i.test(s)) return true;
+  if (knownSites.some((site) => new RegExp(`\\b${site.replace(/\s+/g, '\\s+')}\\b`, 'i').test(lower))) return true;
+  if (/\b(wh?atch|play)\b.*\b(video|youtube|song|music|trailer)\b/i.test(lower)) return true;
+  if (/^(browse|visit|scrape|search\s+the\s+web|google)\b/i.test(lower)) return true;
+  return false;
+}
+
 window.__runAgentModePrompt = async function (text, ctx) {
   const lower = String(text || '').toLowerCase();
-  const hasRealUrl = /https?:\/\/[^\s]+/i.test(text) || /^(browse|visit|scrape)\s+/i.test(text);
+  const shouldRunBrowser = isBrowserIntent(text);
 
   // Real Live Browser + Workspace Agent (Playwright + Real Configured LLM)
-  if (hasRealUrl && window.mycelium && typeof window.mycelium.runLiveBrowserAgent === 'function') {
+  if (shouldRunBrowser && window.mycelium && typeof window.mycelium.runLiveBrowserAgent === 'function') {
     const showChromeEl = document.getElementById('toggle-show-chrome');
     const showChrome = showChromeEl ? Boolean(showChromeEl.checked) : true;
     const feed = document.getElementById('stream-feed');
     const statusCard = document.createElement('div');
     statusCard.className = 'mcp-import-card';
+    statusCard.dataset.streamedTokens = '0';
     statusCard.innerHTML = `<div class="mcp-import-card-header"><strong>Live Browser Agent</strong><span class="mcp-tier-tag">${showChrome ? 'Chrome Visible' : 'Headless'}</span></div><div class="live-agent-log" style="font-size:12px;color:#d4d4d8;display:flex;flex-direction:column;gap:4px;">Starting isolated Chrome session...</div>`;
     if (feed) feed.appendChild(statusCard);
     const logEl = statusCard.querySelector('.live-agent-log');
 
+    window.__activeTokenTallyFn = (ctx && typeof ctx.updateTokenTally === 'function') ? ctx.updateTokenTally : null;
     const res = await window.mycelium.runLiveBrowserAgent({ goal: text, showChrome, maxSteps: 15 });
     if (ctx && typeof ctx.setExecutionActive === 'function') ctx.setExecutionActive(false);
+
+    // Sync any remaining token delta not already counted from live step events
+    const streamed = Number(statusCard.dataset.streamedTokens || 0);
+    const reported = Number((res && res.total_tokens) || 0);
+    if (reported > streamed && ctx && typeof ctx.updateTokenTally === 'function') {
+      ctx.updateTokenTally(reported - streamed);
+      statusCard.dataset.streamedTokens = String(reported);
+    }
+
+    if (res && res.workspace) {
+      const crumb = document.getElementById('workspace-crumb') || document.querySelector('.workspace-pill');
+      const folderName = String(res.workspace).replace(/\\/g, '/').split('/').pop() || 'workspace';
+      if (crumb) crumb.textContent = folderName;
+    }
+    if (window.mycelium && typeof window.mycelium.getWorkspaceTree === 'function') {
+      window.mycelium.getWorkspaceTree();
+    }
 
     if (!res || !res.ok) {
       if (logEl && statusCard.dataset.errorShown !== '1') {
@@ -3938,14 +3977,16 @@ window.__runAgentModePrompt = async function (text, ctx) {
 
     const showPlanAndExecute = (resolved, clarificationsCount) => {
       const contractId = (resolved.contract && resolved.contract.contractId) || ('ctr-' + Date.now());
+      const plan = resolved.preflight_plan || { reads: [], writes: [], commands: [], tiers_required: ['T1'], estimated_steps: 1, verification_checks: ['run_manifest_sha256'] };
       renderPreflightPlanCard(
-        resolved.preflight_plan || { reads: [], writes: [], commands: [], tiers_required: ['T1'], estimated_steps: 1, verification_checks: ['run_manifest_sha256'] },
+        plan,
         { contractId },
         async () => {
           const cfg = (ctx && ctx.getConfig) ? ctx.getConfig() : {};
           const relayRes = await window.mycelium.agentRunRelay({
             contractId,
             intent: text,
+            plan,
             clarificationsCount,
             t2Approvals: 0,
             t2Rejections: 0,
@@ -3968,7 +4009,8 @@ window.__runAgentModePrompt = async function (text, ctx) {
             latencyMs: (relayRes && relayRes.latencyMs) || 4,
             t2Approvals: 0,
             t2Rejections: 0,
-            verdict: (relayRes && relayRes.verdict) || 'VERIFIED',
+            verdict: (relayRes && relayRes.verdict) || 'UNVERIFIED',
+            reason: (relayRes && relayRes.reason) || '',
             manifestSha256: (relayRes && relayRes.manifestSha256) || 'N/A'
           });
           const scroller = document.getElementById('stream-scroll-area') || feed;
@@ -4299,6 +4341,16 @@ document.addEventListener('DOMContentLoaded', () => {
         line.textContent = `[Error] ${ev.error}`;
       } else {
         return;
+      }
+      const card = activeLog.closest('.mcp-import-card');
+      if (typeof ev.tokens === 'number' && ev.tokens > 0 && typeof window.__activeTokenTallyFn === 'function') {
+        window.__activeTokenTallyFn(ev.tokens);
+        if (card) {
+          card.dataset.streamedTokens = String(Number(card.dataset.streamedTokens || 0) + ev.tokens);
+        }
+      }
+      if (ev.type === 'agent_file_saved' && window.mycelium && typeof window.mycelium.getWorkspaceTree === 'function') {
+        window.mycelium.getWorkspaceTree();
       }
       activeLog.appendChild(line);
       const scroller = document.getElementById('stream-scroll-area') || document.getElementById('stream-feed');

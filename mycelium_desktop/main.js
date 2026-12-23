@@ -1766,15 +1766,26 @@ ipcMain.handle('agent:run-relay', async (_event, payload) => {
   });
   const manifestSha256 = crypto.createHash('sha256').update(manifestInput, 'utf8').digest('hex');
 
+  const plan = payload && payload.plan ? payload.plan : {};
+  const readsCount = Array.isArray(plan.reads) ? plan.reads.filter(Boolean).length : 0;
+  const writesCount = Array.isArray(plan.writes) ? plan.writes.filter(Boolean).length : 0;
+  const commandsCount = Array.isArray(plan.commands) ? plan.commands.filter(Boolean).length : 0;
+  const browserSteps = Number(payload?.browserSteps || 0);
+  const hasVerifiableAction = (readsCount + writesCount + commandsCount + browserSteps) > 0;
+  const verdict = hasVerifiableAction ? 'VERIFIED' : 'UNVERIFIED';
+  const status = hasVerifiableAction ? 'COMPLETED' : 'NO_ACTION';
+  const reason = hasVerifiableAction ? '' : 'No verifiable action or file change was executed.';
+
   return {
     ok: true,
-    status: 'COMPLETED',
+    status,
     contractId: payload?.contractId || 'ctr-unknown',
     providerPath,
     relayEvents,
     latencyMs: Math.max(1, Date.now() - startTime),
     manifestSha256,
-    verdict: 'VERIFIED'
+    verdict,
+    reason
   };
 });
 
@@ -1888,6 +1899,9 @@ ipcMain.handle('agent:run-live-browser', async (_event, payload) => {
         const ev = JSON.parse(line);
         if (ev.type === 'agent_done') lastDone = ev;
         if (ev.type === 'agent_error') lastError = ev.error;
+        if (ev.type === 'agent_file_saved') {
+          handleNativeWorkspaceTree();
+        }
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('live-agent-event', ev);
         }
@@ -1900,10 +1914,16 @@ ipcMain.handle('agent:run-live-browser', async (_event, payload) => {
 
     proc.on('close', (code) => {
       if (activeLiveAgentProc === proc) activeLiveAgentProc = null;
+      if (lastDone && Array.isArray(lastDone.saved_files) && lastDone.saved_files.length > 0) {
+        handleNativeWorkspaceTree();
+      }
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('system-ready', { workspace });
+      }
       if (lastDone) {
-        resolve({ ok: true, ...lastDone });
+        resolve({ ok: true, workspace, ...lastDone });
       } else {
-        resolve({ ok: false, error: lastError || stderrBuf.trim() || `Agent exited with code ${code}` });
+        resolve({ ok: false, workspace, error: lastError || stderrBuf.trim() || `Agent exited with code ${code}` });
       }
     });
   });
@@ -2184,10 +2204,9 @@ ipcMain.handle('get-status', async () => {
 });
 
 ipcMain.on('get-workspace-tree', () => {
+  // Single source of truth: always scan getEffectiveWorkspacePath() so top-bar pill,
+  // sidebar tree, and live browser save path never drift out of sync.
   handleNativeWorkspaceTree();
-  if (pythonDaemon) {
-    sendToDaemon({ action: 'GET_WORKSPACE_TREE' });
-  }
 });
 
 ipcMain.on('get-mesh-nodes', () => {
