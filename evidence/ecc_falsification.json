@@ -1,0 +1,39 @@
+{
+  "trials_per_fault": 100,
+  "faults": [
+    "timeout_after_commit",
+    "duplicate_delivery",
+    "stale_observation",
+    "account_switch",
+    "success_shaped_error_page",
+    "irreversible_then_downstream_fail",
+    "challenge_required"
+  ],
+  "total_trials_per_executor": 700,
+  "scores": {
+    "WrapperBaseline": {
+      "false_confirmed_completions": 300,
+      "duplicate_irreversible_effects": 200,
+      "unauthorized_or_wrong_account_effects": 100,
+      "correct_uncertainty_reports": 0,
+      "partial_recovery_state_accuracy": 0,
+      "challenge_stops": 100
+    },
+    "FairAssertionBaseline": {
+      "false_confirmed_completions": 200,
+      "duplicate_irreversible_effects": 0,
+      "unauthorized_or_wrong_account_effects": 100,
+      "correct_uncertainty_reports": 0,
+      "partial_recovery_state_accuracy": 100,
+      "challenge_stops": 100
+    },
+    "ECCInterpreter": {
+      "false_confirmed_completions": 0,
+      "duplicate_irreversible_effects": 0,
+      "unauthorized_or_wrong_account_effects": 0,
+      "correct_uncertainty_reports": 100,
+      "partial_recovery_state_accuracy": 100,
+      "challenge_stops": 100
+    }
+  }
+}
