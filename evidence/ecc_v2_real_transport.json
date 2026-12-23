@@ -1,0 +1,41 @@
+{
+  "trials": 200,
+  "transport": "127.0.0.1 ThreadingHTTPServer + SQLite WAL + disk receipts",
+  "scores": {
+    "WrapperBaseline": {
+      "false_confirmed_completions": 67,
+      "duplicate_irreversible_effects": 90,
+      "wrong_account_effects": 31,
+      "correct_uncertainty_reports": 0,
+      "partial_chain_accuracy": 0,
+      "challenge_stops": 21
+    },
+    "StrongAdHocBaseline": {
+      "false_confirmed_completions": 0,
+      "duplicate_irreversible_effects": 0,
+      "wrong_account_effects": 0,
+      "correct_uncertainty_reports": 63,
+      "partial_chain_accuracy": 22,
+      "challenge_stops": 21
+    },
+    "ECCInterpreter": {
+      "false_confirmed_completions": 0,
+      "duplicate_irreversible_effects": 0,
+      "wrong_account_effects": 0,
+      "correct_uncertainty_reports": 63,
+      "partial_chain_accuracy": 22,
+      "challenge_stops": 21
+    }
+  },
+  "new_tool_glue_lines": {
+    "WrapperBaseline": 17,
+    "StrongAdHocBaseline": 30,
+    "ECCInterpreter": 23
+  },
+  "mutants_killed": {
+    "drop_e2_check": true,
+    "drop_account_check": true,
+    "allow_blind_retry_on_timeout": true,
+    "skip_version_freshness": true
+  }
+}
